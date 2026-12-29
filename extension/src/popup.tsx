@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
 // src/popup.tsx
 import { useState, useEffect } from 'react';
+import { API_BASE_URL, LANDING_URL } from './config';
 
 // ── Provider config ──────────────────────────────────────────────────────────
 
@@ -21,8 +22,8 @@ const PROVIDER_BRIDGE: Record<ProviderId, { bgId: string; model: string }> = {
   chatgpt:    { bgId: 'openai',      model: 'gpt-4o-mini' },
   grok:       { bgId: 'openrouter',  model: 'grok-4.5' },
   groq:       { bgId: 'groq',        model: 'openai/gpt-oss-120b' },
-  openrouter: { bgId: 'openrouter',  model: 'google/gemini-2.5-flash' },
-  gemini:     { bgId: 'gemini',      model: 'gemini-2.0-flash' },
+  openrouter: { bgId: 'openrouter',  model: 'google/gemini-3.5-flash-lite' },
+  gemini:     { bgId: 'gemini',      model: 'gemini-3.8-flash' },
 };
 
 // ── Main Popup ───────────────────────────────────────────────────────────────
@@ -30,8 +31,13 @@ const PROVIDER_BRIDGE: Record<ProviderId, { bgId: string; model: string }> = {
 export default function Popup() {
   const [tab, setTab] = useState<'dashboard' | 'byok'>('byok');
 
-  // Auth link state
+  // Auth / Cloud Credits state
   const [isLinked, setIsLinked] = useState(false);
+  const [huhTokenInput, setHuhTokenInput] = useState('');
+  const [huhEmail, setHuhEmail] = useState<string | null>(null);
+  const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
+  const [useCloudCredits, setUseCloudCredits] = useState(true);
+  const [tokenConnecting, setTokenConnecting] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
   // BYOK state
@@ -52,7 +58,7 @@ export default function Popup() {
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
     chrome.storage.local.get(
-      ['provider', 'apiKey', 'apiKeysMap', 'showTrigger', 'enableAltClick', 'cardPositionSetting', 'lookupCache', 'authToken'],
+      ['provider', 'apiKey', 'apiKeysMap', 'showTrigger', 'enableAltClick', 'cardPositionSetting', 'lookupCache', 'huhToken', 'huhEmail', 'creditsRemaining', 'useCloudCredits'],
       (result) => {
         let currentProv: ProviderId = 'claude';
         if (result.provider) {
@@ -74,14 +80,31 @@ export default function Popup() {
         if (result.enableAltClick !== undefined) setEnableAltClick(result.enableAltClick);
         if (result.cardPositionSetting !== undefined) setCardPositionSetting(result.cardPositionSetting);
         if (Array.isArray(result.lookupCache)) setCacheSize(result.lookupCache.length);
+        if (result.useCloudCredits !== undefined) setUseCloudCredits(result.useCloudCredits);
+        if (typeof result.creditsRemaining === 'number') setCreditsRemaining(result.creditsRemaining);
+        if (result.huhEmail) setHuhEmail(result.huhEmail);
 
-        if (result.authToken) {
+        if (result.huhToken) {
           setIsLinked(true);
           setSyncStatus('synced');
+          fetch(`${API_BASE_URL}/api/me`, {
+            headers: { Authorization: `Bearer ${result.huhToken}` }
+          })
+            .then(r => r.ok ? r.json() : null)
+            .then(info => {
+              if (!info) return;
+              setHuhEmail(info.email || null);
+              setCreditsRemaining(typeof info.credits === 'number' ? info.credits : null);
+              chrome.storage.local.set({
+                huhEmail: info.email || null,
+                creditsRemaining: info.credits
+              });
+            })
+            .catch(() => {});
         }
 
-        // If an API key is already saved, show dashboard
-        if (result.apiKey || Object.keys(loadedMap).length > 0) {
+        // If an API key or cloud token is already saved, show dashboard
+        if (result.huhToken || result.apiKey || Object.keys(loadedMap).length > 0) {
           setTab('dashboard');
         }
       }
@@ -149,10 +172,59 @@ export default function Popup() {
     });
   };
 
+  const handleConnectToken = async () => {
+    const trimmed = huhTokenInput.trim();
+    if (!trimmed) {
+      setByokStatus({ ok: false, msg: 'Paste your token from the landing page first.' });
+      return;
+    }
+    try {
+      setTokenConnecting(true);
+      setByokStatus(null);
+      const res = await fetch(`${API_BASE_URL}/api/me`, {
+        headers: { Authorization: `Bearer ${trimmed}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Token check failed (${res.status}).`);
+      }
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        await new Promise<void>((resSave) =>
+          chrome.storage.local.set(
+            {
+              huhToken: trimmed,
+              huhEmail: data.email || null,
+              creditsRemaining: data.credits,
+              useCloudCredits: true
+            },
+            resSave
+          )
+        );
+      }
+      setIsLinked(true);
+      setHuhEmail(data.email || null);
+      setCreditsRemaining(typeof data.credits === 'number' ? data.credits : null);
+      setUseCloudCredits(true);
+      setHuhTokenInput('');
+      setSyncStatus('synced');
+      setByokStatus({ ok: true, msg: 'Connected! History & Groq credits enabled.' });
+      setTimeout(() => {
+        setByokStatus(null);
+        setTab('dashboard');
+      }, 900);
+    } catch (err: any) {
+      setByokStatus({ ok: false, msg: err.message || 'Could not verify token.' });
+    } finally {
+      setTokenConnecting(false);
+    }
+  };
+
   const handleSignOut = async () => {
     if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
-    await new Promise<void>((res) => chrome.storage.local.remove('authToken', res));
+    await new Promise<void>((res) => chrome.storage.local.remove(['huhToken', 'huhEmail', 'creditsRemaining', 'authToken'], res));
     setIsLinked(false);
+    setHuhEmail(null);
+    setCreditsRemaining(null);
     setSyncStatus('idle');
   };
 
@@ -214,19 +286,21 @@ export default function Popup() {
                 <span style={{ fontSize: '13px', fontWeight: '700', color: '#f3f4f6' }}>Engine Active</span>
               </div>
               <span style={{ fontSize: '10px', background: 'rgba(99,102,241,0.25)', color: '#c4b5fd', padding: '2px 8px', borderRadius: '12px', fontWeight: '600' }}>
-                {activeProviderLabel}
+                {isLinked && useCloudCredits ? 'Huh? Groq Credits' : activeProviderLabel}
               </span>
             </div>
 
             <div style={{ fontSize: '11px', color: '#9ca3af' }}>
-              Model: <code style={{ color: '#a5b4fc' }}>{PROVIDER_BRIDGE[provider]?.model}</code>
+              {isLinked && useCloudCredits
+                ? <>Credits: <strong style={{ color: '#c4b5fd' }}>{creditsRemaining ?? '—'}</strong></>
+                : <>Model: <code style={{ color: '#a5b4fc' }}>{PROVIDER_BRIDGE[provider]?.model}</code></>}
             </div>
 
             {/* Cloud sync badge */}
             {isLinked && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '2px' }}>
                 <span style={{ fontSize: '11px', color: '#9ca3af' }}>
-                  ☁️ Linked to huh.app
+                  ☁️ {huhEmail || 'Connected'} · History saved
                 </span>
                 {syncBadge && (
                   <span style={{ fontSize: '10px', color: syncBadge.color, fontWeight: '600' }}>
@@ -236,6 +310,33 @@ export default function Popup() {
               </div>
             )}
           </div>
+
+          {isLinked && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#18181f', border: '1px solid #2a2a38', borderRadius: '8px', padding: '8px 12px' }}>
+              <label className="p-check" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={useCloudCredits}
+                  onChange={e => {
+                    const next = e.target.checked;
+                    setUseCloudCredits(next);
+                    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                      chrome.storage.local.set({ useCloudCredits: next });
+                    }
+                  }}
+                />
+                Use Huh? Groq credits
+              </label>
+              <a
+                href={LANDING_URL}
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: '11px', color: '#a5b4fc', textDecoration: 'none' }}
+              >
+                History →
+              </a>
+            </div>
+          )}
 
           {/* Metrics Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -337,23 +438,37 @@ export default function Popup() {
           </div>
 
           {!isLinked && (
-            <a
-              href="https://huh.app"
-              target="_blank"
-              rel="noreferrer"
-              className="p-btn p-btn--full"
-              style={{
-                marginTop: '8px',
-                textAlign: 'center',
-                textDecoration: 'none',
-                background: 'linear-gradient(90deg, #6366f1, #a855f7)',
-                border: 'none',
-                color: '#fff',
-                display: 'block'
-              }}
-            >
-              Sign in at huh.app →
-            </a>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px', background: '#18181f', border: '1px solid #2a2a38', borderRadius: '8px', padding: '10px 12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '11px', color: '#c4b5fd', fontWeight: '600' }}>Use Groq Credits &amp; Save History</span>
+                <a
+                  href={LANDING_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: '11px', color: '#a5b4fc', textDecoration: 'none' }}
+                >
+                  Get token →
+                </a>
+              </div>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <input
+                  type="password"
+                  className="p-input p-input--mono"
+                  placeholder="Paste huh_... token"
+                  value={huhTokenInput}
+                  onChange={e => setHuhTokenInput(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <button
+                  className="p-btn p-btn--primary"
+                  style={{ padding: '6px 12px', fontSize: '12px' }}
+                  onClick={handleConnectToken}
+                  disabled={tokenConnecting}
+                >
+                  {tokenConnecting ? '...' : 'Connect'}
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Sign-out if logged in */}
@@ -412,14 +527,14 @@ export default function Popup() {
             <div style={{ fontSize: '11px', color: '#6b6b8a', marginBottom: '6px' }}>
               💡{' '}
               <a
-                href="https://huh.app"
+                href={LANDING_URL}
                 target="_blank"
                 rel="noreferrer"
                 style={{ color: '#a5b4fc', textDecoration: 'none' }}
               >
-                Sign in at huh.app
+                Sign in on the landing page
               </a>
-              {' '}to sync keys across devices.
+              {' '}to get a token for Groq credits &amp; saved history.
             </div>
           )}
 

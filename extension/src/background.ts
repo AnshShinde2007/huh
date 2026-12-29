@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 // src/background.ts
+import { API_BASE_URL } from './config';
 
 interface CacheEntry {
   selection: string;
@@ -9,8 +10,23 @@ interface CacheEntry {
     type: string;
     subtitle: string;
     description: string;
+    isAplace: boolean;
   };
   timestamp: number;
+}
+
+// Models without strict schemas may omit the flag or return it as a string
+function normalizeExplanation(raw: any): CacheEntry['response'] {
+  const flag = raw.isAplace;
+  return {
+    title: raw.title,
+    type: raw.type,
+    subtitle: raw.subtitle,
+    description: raw.description,
+    isAplace: flag === undefined || flag === null
+      ? raw.type === 'Place'
+      : String(flag).toLowerCase() === 'true',
+  };
 }
 
 // Simple Jaccard similarity to verify context similarity
@@ -34,8 +50,12 @@ async function getCachedExplanation(selection: string, context: string): Promise
   
   const normalizedSelection = selection.trim().toLowerCase();
   
-  // Find cache matches for the selection
-  const matches = cache.filter(entry => entry.selection.trim().toLowerCase() === normalizedSelection);
+  // Find cache matches for the selection. Entries saved before isAplace existed are
+  // skipped so they get looked up again with the flag.
+  const matches = cache.filter(entry =>
+    entry.selection.trim().toLowerCase() === normalizedSelection &&
+    typeof entry.response.isAplace === 'boolean'
+  );
   if (matches.length === 0) return null;
   
   // Look for the closest context match
@@ -95,6 +115,10 @@ async function callAIProvider(
   const settings = await chrome.storage.local.get(['provider', 'apiKey', 'model', 'apiKeysMap']);
   const provider = settings.provider || 'anthropic';
   let model = settings.model;
+  // OpenRouter retired this model; it may still be saved from an earlier version
+  if (model === 'google/gemini-2.5-flash') model = 'google/gemini-3.5-flash-lite';
+  // Google retired this one too
+  if (model === 'gemini-2.0-flash') model = 'gemini-3.8-flash';
   const apiKeysMap = settings.apiKeysMap || {};
 
   // Resolve provider-specific API key from apiKeysMap or fallback to global apiKey
@@ -142,10 +166,11 @@ Respond in a structured format with the following fields:
 - Title: The canonical name or title of the entity (e.g. "React", "Apple Inc.", "Inference").
 - Subtitle: A brief 2-3 word classification subtitle (e.g. "Container orchestration" for Kubernetes).
 - Description: 1-3 sentences, strictly under 60 words. Avoid historical trivia, filler, or prompt meta-text. Use the surrounding context to give a context-specific explanation.
-- Type: Classify the entity into exactly one of these categories: Word, Company, Person, Technology, Technical concept, Acronym, Organization, Product, Place, General concept, Unknown.`;
+- Type: Classify the entity into exactly one of these categories: Word, Company, Person, Technology, Technical concept, Acronym, Organization, Product, Place, General concept, Unknown.
+- isAplace: Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).`;
 
   if (provider === 'gemini') {
-    const selectedModel = model || 'gemini-2.0-flash';
+    const selectedModel = model || 'gemini-3.8-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
     
     const body = {
@@ -162,9 +187,10 @@ Respond in a structured format with the following fields:
             title: { type: 'STRING', description: 'The canonical name/title of the entity (e.g., Kubernetes)' },
             type: { type: 'STRING', description: 'Entity classification category' },
             subtitle: { type: 'STRING', description: 'A 2-3 word subtitle' },
-            description: { type: 'STRING', description: '1-3 sentence explanation' }
+            description: { type: 'STRING', description: '1-3 sentence explanation' },
+            isAplace: { type: 'BOOLEAN', description: 'Whether the selection is a specific physical location that can be found on a map' }
           },
-          required: ['title', 'type', 'subtitle', 'description']
+          required: ['title', 'type', 'subtitle', 'description', 'isAplace']
         }
       }
     };
@@ -209,9 +235,10 @@ Respond in a structured format with the following fields:
               title: { type: 'string' },
               type: { type: 'string' },
               subtitle: { type: 'string' },
-              description: { type: 'string' }
+              description: { type: 'string' },
+              isAplace: { type: 'boolean' }
             },
-            required: ['title', 'type', 'subtitle', 'description'],
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace'],
             additionalProperties: false
           },
           strict: true
@@ -261,9 +288,10 @@ Respond in a structured format with the following fields:
               title: { type: 'string', description: 'Canonical title of the entity' },
               type: { type: 'string', description: 'Classification category' },
               subtitle: { type: 'string', description: '2-3 word subtitle summary' },
-              description: { type: 'string', description: 'Concise explanation under 60 words' }
+              description: { type: 'string', description: 'Concise explanation under 60 words' },
+              isAplace: { type: 'boolean', description: 'Whether the selection is a specific physical location that can be found on a map' }
             },
-            required: ['title', 'type', 'subtitle', 'description']
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace']
           }
         }
       ],
@@ -304,7 +332,7 @@ Respond in a structured format with the following fields:
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description.' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -340,7 +368,7 @@ Respond in a structured format with the following fields:
       const body = {
         model: selectedModel,
         messages: [
-          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description.' }
+          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
         ],
         response_format: { type: 'json_object' }
       };
@@ -368,13 +396,13 @@ Respond in a structured format with the following fields:
       return JSON.parse(content);
     }
 
-    const selectedModel = model || 'google/gemini-2.5-flash';
+    const selectedModel = model || 'google/gemini-3.5-flash-lite';
     const url = 'https://openrouter.ai/api/v1/chat/completions';
     
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching the schema.' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -412,8 +440,87 @@ Respond in a structured format with the following fields:
   throw new Error(`Unknown provider: ${provider}`);
 }
 
+async function callCloudExplain(
+  token: string,
+  text: string,
+  context: string
+): Promise<CacheEntry['response']> {
+  const res = await fetch(`${API_BASE_URL}/api/explain`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text, context }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Cloud API error (${res.status}).`);
+  }
+  if (typeof data.creditsRemaining === 'number') {
+    await chrome.storage.local.set({ creditsRemaining: data.creditsRemaining });
+  }
+  return data;
+}
+
+async function saveHistoryToCloud(
+  token: string,
+  selection: string,
+  context: string,
+  result: CacheEntry['response']
+) {
+  await fetch(`${API_BASE_URL}/api/history`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ selection, context, ...result }),
+  });
+}
+
 // Listen to message from content script
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+  if (request.type === 'LOOKUP_PLACE') {
+    (async () => {
+      try {
+        const query = String(request.payload?.query || '').trim();
+        const fallbackQuery = String(request.payload?.fallbackQuery || query).trim();
+        if (!query) throw new Error('No place query provided.');
+
+        let mapsQuery = fallbackQuery;
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q=${encodeURIComponent(query)}`;
+          const response = await fetch(url, {
+            headers: {
+              'Accept': 'application/json',
+              'User-Agent': 'HuhExtension/2.0 (https://huh-35f08.web.app)'
+            }
+          });
+          if (response.ok) {
+            const data = await response.json();
+            const item = Array.isArray(data) ? data[0] : null;
+            if (item) {
+              const addr = item.address || {};
+              const city = addr.city || addr.town || addr.village || addr.municipality;
+              const cleanParts = [item.name, addr.road, city, addr.state, addr.country].filter(Boolean);
+              mapsQuery = cleanParts.length >= 2 ? cleanParts.join(', ') : (item.display_name || fallbackQuery);
+            }
+          }
+        } catch {
+          // Fall back to the text query if Nominatim is unreachable
+        }
+
+        const googleMapsUri = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+        await chrome.tabs.create({ url: googleMapsUri });
+        sendResponse({ success: true, googleMapsUri });
+      } catch (error: any) {
+        sendResponse({ success: false, error: error.message || 'Place lookup failed.' });
+      }
+    })();
+    return true;
+  }
+
   if (request.type === 'EXPLAIN_TEXT') {
     const { text, context } = request.payload;
     
@@ -426,8 +533,19 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           return;
         }
         
-        // 2. Call API
-        const data = await callAIProvider(text, context);
+        // 2. Call Cloud Credits API or BYOK API
+        const { huhToken, useCloudCredits } = await chrome.storage.local.get(['huhToken', 'useCloudCredits']);
+        const shouldUseCloud = Boolean(huhToken) && useCloudCredits !== false;
+
+        const data = normalizeExplanation(
+          shouldUseCloud
+            ? await callCloudExplain(huhToken, text, context)
+            : await callAIProvider(text, context)
+        );
+
+        if (!shouldUseCloud && huhToken) {
+          saveHistoryToCloud(huhToken, text, context, data).catch(() => {});
+        }
         
         // 3. Cache API result
         await saveToCache(text, context, data);
@@ -444,7 +562,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 });
 
 // Listen to message from external web page (landing page)
-chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => {
+chrome.runtime.onMessageExternal.addListener((request, _sender, sendResponse) => {
   if (request.type === 'AUTH_SUCCESS') {
     const { token } = request.payload;
     // We can store the token or just store the fact we are authenticated

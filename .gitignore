@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.local
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+
+# Build output
+dist/
+dist-*/
+build/
+out/
+.next/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Packaged extensions
+*.zip
+*.xpi
+*.crx
+web-ext-artifacts/
+
+# Tool caches
+.cache/
+.vite/
+.eslintcache
+.firebase/
+.vercel/
+
+# Logs
+logs/
+*.log
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.sw?
+.DS_Store
+Thumbs.db
+Desktop.ini

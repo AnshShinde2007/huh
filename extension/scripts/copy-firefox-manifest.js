@@ -18,6 +18,8 @@ const manifest = JSON.parse(readFileSync(src, 'utf-8'))
 //    - Point `scripts` at the compiled output: src/background.ts → background.js
 delete manifest.background.service_worker
 manifest.background.scripts = ['background.js']
+//    - The bundle uses `import` for shared chunks, so it must load as a module
+manifest.background.type = 'module'
 
 // 2. Fix content_scripts: src/content.tsx → content.js
 manifest.content_scripts = [

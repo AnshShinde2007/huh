@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Huh?",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "See something you don't know? Huh?",
   "action": {
     "default_popup": "index.html"
@@ -33,7 +33,9 @@
     "https://api.anthropic.com/*",
     "https://openrouter.ai/*",
     "https://api.x.ai/*",
-    "https://api.groq.com/*"
+    "https://api.groq.com/*",
+    "https://nominatim.openstreetmap.org/*",
+    "http://localhost:3000/*"
   ],
   "externally_connectable": {
     "matches": [

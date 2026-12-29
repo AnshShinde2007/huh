@@ -7,78 +7,178 @@ import {
   signOut,
   type User
 } from 'firebase/auth'
-import { doc, setDoc } from 'firebase/firestore'
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  writeBatch
+} from 'firebase/firestore'
 import { auth, db, googleProvider, githubProvider } from './firebase'
 import './App.css'
+
+interface HistoryItem {
+  id: string
+  selection: string
+  title: string
+  type: string
+  subtitle?: string
+  description: string
+  source?: string
+  createdAt?: { toDate?: () => Date }
+}
+
+function generateLinkToken(): string {
+  const bytes = new Uint8Array(24)
+  crypto.getRandomValues(bytes)
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `huh_${hex}`
+}
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [status, setStatus] = useState({ msg: '', isError: false })
-  const [extensionId, setExtensionId] = useState('')
   const [loading, setLoading] = useState(false)
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u)
-      if (u) {
-        linkExtension(u)
-      }
-    })
-    return () => unsub()
-  }, [])
+  const [linkToken, setLinkToken] = useState('')
+  const [showToken, setShowToken] = useState(false)
+  const [credits, setCredits] = useState<number | null>(null)
+  const [history, setHistory] = useState<HistoryItem[]>([])
 
   const showStatus = (msg: string, isError = false) => {
     setStatus({ msg, isError })
   }
 
-  const linkExtension = async (u: User) => {
-    try {
-      const token = await u.getIdToken()
-      
-      // Setup initial default settings in Firestore if they don't exist
-      const settingsRef = doc(db, 'users', u.uid, 'settings', 'main')
-      await setDoc(settingsRef, {
-        updatedAt: new Date().toISOString()
-      }, { merge: true })
+  useEffect(() => {
+    let unsubUser: (() => void) | undefined
+    let unsubHistory: (() => void) | undefined
 
-      showStatus('Authenticated! You are signed in.', false)
+    const unsubAuth = onAuthStateChanged(auth, async (u) => {
+      setUser(u)
+      unsubUser?.()
+      unsubHistory?.()
 
-      const idToUse = extensionId.trim()
-      
-      if (!idToUse) {
-        return; // wait for user to enter extension ID and click link manually
+      if (!u) {
+        setLinkToken('')
+        setCredits(null)
+        setHistory([])
+        return
       }
 
-      // We use postMessage or try to reach out. Actually standard web pages use chrome.runtime.sendMessage
-      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage(idToUse, { 
-          type: 'AUTH_SUCCESS', 
-          payload: { token: token } 
-        }, (response) => {
-          if (chrome.runtime.lastError) {
-            console.warn("Could not connect to extension:", chrome.runtime.lastError.message)
-            showStatus("Authenticated, but could not link to extension. Make sure it is installed and the Extension ID is correct.", true)
-          } else if (response && response.success) {
-            showStatus("Successfully linked to the huh? extension! You can now use the popup.", false)
+      try {
+        const userRef = doc(db, 'users', u.uid)
+        const snap = await getDoc(userRef)
+
+        if (!snap.exists() || !snap.data().linkToken) {
+          const newToken = generateLinkToken()
+          const initialCredits = snap.exists() && typeof snap.data().credits === 'number'
+            ? snap.data().credits
+            : 25
+
+          await setDoc(userRef, {
+            email: u.email || null,
+            credits: initialCredits,
+            linkToken: newToken,
+            updatedAt: serverTimestamp(),
+            ...(snap.exists() ? {} : { createdAt: serverTimestamp() })
+          }, { merge: true })
+
+          await setDoc(doc(db, 'linkTokens', newToken), {
+            uid: u.uid,
+            createdAt: serverTimestamp()
+          })
+        }
+
+        unsubUser = onSnapshot(userRef, (docSnap) => {
+          const data = docSnap.data()
+          if (data) {
+            setLinkToken(data.linkToken || '')
+            setCredits(typeof data.credits === 'number' ? data.credits : 0)
           }
         })
-      } else {
-        showStatus("Authenticated, but you need to be in a Chromium browser with the extension installed to link.", true)
-      }
 
-    } catch (err: any) {
-      console.error(err)
-      showStatus('Error linking to extension: ' + err.message, true)
+        const historyQuery = query(
+          collection(db, 'users', u.uid, 'history'),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        )
+        unsubHistory = onSnapshot(historyQuery, (querySnap) => {
+          const items: HistoryItem[] = querySnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<HistoryItem, 'id'>)
+          }))
+          setHistory(items)
+        })
+      } catch (err: any) {
+        console.error(err)
+        showStatus('Error loading account: ' + (err.message || 'Unknown error'), true)
+      }
+    })
+
+    return () => {
+      unsubAuth()
+      unsubUser?.()
+      unsubHistory?.()
+    }
+  }, [])
+
+  const handleCopyToken = async () => {
+    if (!linkToken) return
+    try {
+      await navigator.clipboard.writeText(linkToken)
+      showStatus('Token copied! Paste it into the huh? extension popup.', false)
+    } catch {
+      showStatus('Could not copy automatically. Reveal and copy the token manually.', true)
     }
   }
 
-  const handleLinkClick = () => {
-    if (user && extensionId.trim()) {
-      linkExtension(user)
-    } else {
-      showStatus("Please enter an extension ID", true)
+  const handleRegenerateToken = async () => {
+    if (!user) return
+    try {
+      setLoading(true)
+      const oldToken = linkToken
+      const nextToken = generateLinkToken()
+      await setDoc(doc(db, 'linkTokens', nextToken), {
+        uid: user.uid,
+        createdAt: serverTimestamp()
+      })
+      await setDoc(doc(db, 'users', user.uid), {
+        linkToken: nextToken,
+        updatedAt: serverTimestamp()
+      }, { merge: true })
+      if (oldToken) {
+        await deleteDoc(doc(db, 'linkTokens', oldToken)).catch(() => {})
+      }
+      showStatus('Generated a new token. Paste the new token into your extension.', false)
+    } catch (err: any) {
+      showStatus('Failed to regenerate token: ' + err.message, true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleClearHistory = async () => {
+    if (!user || history.length === 0) return
+    try {
+      setLoading(true)
+      const snap = await getDocs(collection(db, 'users', user.uid, 'history'))
+      const batch = writeBatch(db)
+      snap.docs.forEach((d) => batch.delete(d.ref))
+      await batch.commit()
+      showStatus('Search history cleared.', false)
+    } catch (err: any) {
+      showStatus('Failed to clear history: ' + err.message, true)
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -134,13 +234,26 @@ function App() {
           <div className="logo-mark">?</div>
           huh?
         </div>
+        {user && (
+          <button
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              signOut(auth)
+              setStatus({ msg: '', isError: false })
+            }}
+          >
+            Sign Out
+          </button>
+        )}
       </header>
 
       <main>
         <h1>See something you don't know?</h1>
-        <p className="subtitle">Highlight any text on any webpage and instantly get context-aware explanations powered by AI. Sign in to sync your API keys across all your devices.</p>
+        <p className="subtitle">
+          Sign in to get your extension token, use credit-based Groq lookups, and save all your searches in one place.
+        </p>
 
-        <div className="auth-container">
+        <div className={`auth-container ${user ? 'auth-container--wide' : ''}`}>
           {status.msg && (
             <div className={`status-message ${status.isError ? 'status-error' : 'status-success'}`}>
               {status.msg}
@@ -179,37 +292,80 @@ function App() {
             </div>
           ) : (
             <div className="dashboard-view">
-              <div className="user-info">
-                <h3>Welcome!</h3>
-                <p>{user.email || user.displayName || 'User'}</p>
-              </div>
-              
-              <div className="extension-setup">
-                <h4>Link Extension</h4>
-                <p className="setup-help">
-                  Enter your extension ID from <code>chrome://extensions</code> to link your account.
-                </p>
-                <div className="input-group" style={{ marginTop: '12px' }}>
-                  <input 
-                    type="text" 
-                    placeholder="Extension ID (e.g. abcdefghijklmnop)" 
-                    value={extensionId}
-                    onChange={e => setExtensionId(e.target.value)}
-                  />
-                  <button className="btn" onClick={handleLinkClick}>Link Now</button>
+              <div className="account-header">
+                <div className="user-info" style={{ textAlign: 'left' }}>
+                  <h3>{user.email || user.displayName || 'Signed in'}</h3>
+                  <p>Connected account</p>
+                </div>
+                <div className="credits-pill">
+                  <span className="credits-value">{credits ?? '—'}</span>
+                  <span className="credits-label">credits left</span>
                 </div>
               </div>
 
-              <button 
-                className="btn btn-outline" 
-                style={{ width: '100%', marginTop: '24px' }}
-                onClick={() => {
-                  signOut(auth)
-                  setStatus({ msg: '', isError: false })
-                }}
-              >
-                Sign Out
-              </button>
+              <div className="extension-setup">
+                <h4>Your Extension Token</h4>
+                <p className="setup-help">
+                  Copy this token and paste it into the <strong>huh?</strong> browser extension to use Groq credits and save your search history.
+                </p>
+                <div className="token-row">
+                  <input
+                    type={showToken ? 'text' : 'password'}
+                    readOnly
+                    value={linkToken}
+                    aria-label="Extension token"
+                  />
+                  <button className="btn btn-outline btn-sm" onClick={() => setShowToken(v => !v)}>
+                    {showToken ? 'Hide' : 'Show'}
+                  </button>
+                  <button className="btn btn-sm" onClick={handleCopyToken} disabled={!linkToken}>
+                    Copy
+                  </button>
+                </div>
+                <button
+                  className="btn-link"
+                  onClick={handleRegenerateToken}
+                  disabled={loading}
+                >
+                  Regenerate token
+                </button>
+              </div>
+
+              <div className="history-section">
+                <div className="history-header">
+                  <h4>Saved Search History ({history.length})</h4>
+                  {history.length > 0 && (
+                    <button className="btn-link" onClick={handleClearHistory} disabled={loading}>
+                      Clear all
+                    </button>
+                  )}
+                </div>
+
+                {history.length === 0 ? (
+                  <p className="history-empty">
+                    No saved searches yet. Highlight text in the extension after entering your token to see your lookups here.
+                  </p>
+                ) : (
+                  <div className="history-list">
+                    {history.map((item) => (
+                      <div key={item.id} className="history-card">
+                        <div className="history-card-top">
+                          <strong>{item.title}</strong>
+                          <span className="history-badge">{item.type}</span>
+                        </div>
+                        {item.subtitle && <div className="history-subtitle">{item.subtitle}</div>}
+                        <p className="history-desc">{item.description}</p>
+                        <div className="history-meta">
+                          <span>Searched: “{item.selection}”</span>
+                          {item.createdAt?.toDate && (
+                            <span>{item.createdAt.toDate().toLocaleString()}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

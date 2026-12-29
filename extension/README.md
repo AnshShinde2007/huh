@@ -23,6 +23,7 @@
 - **Context-aware** — extracts up to 500 characters of surrounding text from the page to disambiguate the selection before sending to AI
 - **Multi-provider** — works with Gemini, Claude, OpenAI, Groq, OpenRouter, and xAI Grok
 - **Smart caching** — identical lookups return instantly from local cache (up to 100 entries, Jaccard-similarity matched)
+- **Place details** — look up a selected place through Google Places for its Maps link, wheelchair-accessible entrance, restaurant price level, and available high/low-rated reviews
 - **Shadow DOM isolation** — the extension UI never conflicts with the host page's styles
 
 ---
@@ -31,7 +32,7 @@
 
 | Provider | Models (examples) |
 |---|---|
-| **Google Gemini** | `gemini-2.0-flash`, `gemini-2.5-pro` |
+| **Google Gemini** | `gemini-3.8-flash` |
 | **Anthropic Claude** | `claude-3-5-haiku-latest`, `claude-3-7-sonnet` |
 | **OpenAI** | `gpt-4o-mini`, `gpt-4o` |
 | **Groq** | `llama-3.3-70b-versatile`, `moonshotai/kimi-k2-instruct` |
@@ -65,6 +66,7 @@ npm run build
 1. Click the **Huh?** extension icon in the toolbar
 2. Choose your AI provider
 3. Paste your API key and click **Save**
+4. To use place details, add a Google Places API key in the BYOK tab and enable billing and Places API (New) in its Google Cloud project.
 
 ---
 

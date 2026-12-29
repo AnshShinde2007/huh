@@ -9,6 +9,7 @@ interface ExplanationResponse {
   type: string;
   subtitle: string;
   description: string;
+  isAplace: boolean;
 }
 
 type UIState = 'IDLE' | 'TRIGGER_SHOWING' | 'LOADING' | 'EXPLAINED' | 'ERROR';
@@ -35,6 +36,8 @@ function FloatingManager() {
   const [explanation, setExplanation] = useState<ExplanationResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [isCached, setIsCached] = useState(false);
+  const [placeError, setPlaceError] = useState('');
+  const [placeLoading, setPlaceLoading] = useState(false);
   
   const activeLookupRef = useRef<string | null>(null);
 
@@ -252,6 +255,19 @@ function FloatingManager() {
       setErrorMessage(err.message || 'Failed to communicate with extension background script.');
       setUiState('ERROR');
     }
+  };
+
+  const lookupPlace = () => {
+    setPlaceLoading(true);
+    setPlaceError('');
+    const title = (explanation?.title || selectionText).trim();
+    const query = `${title} ${contextText}`.trim();
+    chrome.runtime.sendMessage({ type: 'LOOKUP_PLACE', payload: { query, fallbackQuery: title } }, (response) => {
+      setPlaceLoading(false);
+      if (chrome.runtime.lastError || !response?.success) {
+        setPlaceError(response?.error || chrome.runtime.lastError?.message || 'Place lookup failed.');
+      }
+    });
   };
 
   // Main listener for normal text selection
@@ -598,6 +614,15 @@ function FloatingManager() {
               <div className="huh-description">
                 {explanation.description}
               </div>
+
+              {explanation.isAplace && (
+                <>
+                  <button className="huh-place-btn" onClick={lookupPlace} disabled={placeLoading}>
+                    {placeLoading ? 'Opening Maps…' : 'Open in Google Maps'}
+                  </button>
+                  {placeError && <div className="huh-place-error">{placeError}</div>}
+                </>
+              )}
               
               {isCached && (
                 <div className="huh-footer">
