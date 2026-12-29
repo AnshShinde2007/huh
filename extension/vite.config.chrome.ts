@@ -9,5 +9,7 @@ export default defineConfig({
   build: {
     outDir: 'dist-chrome',
     modulePreload: false,
+    // Not referenced by the manifest, so it has to be listed here
+    rollupOptions: { input: { explain: 'explain.html' } },
   },
 })

@@ -3,14 +3,8 @@
 import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef } from 'react';
 import cssStyles from './content.css?inline';
-
-interface ExplanationResponse {
-  title: string;
-  type: string;
-  subtitle: string;
-  description: string;
-  isAplace: boolean;
-}
+import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
+import { isPerson, requestExplanation, type ExplanationResponse } from './explanation';
 
 type UIState = 'IDLE' | 'TRIGGER_SHOWING' | 'LOADING' | 'EXPLAINED' | 'ERROR';
 
@@ -36,8 +30,6 @@ function FloatingManager() {
   const [explanation, setExplanation] = useState<ExplanationResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [isCached, setIsCached] = useState(false);
-  const [placeError, setPlaceError] = useState('');
-  const [placeLoading, setPlaceLoading] = useState(false);
   
   const activeLookupRef = useRef<string | null>(null);
 
@@ -217,58 +209,51 @@ function FloatingManager() {
     
     activeLookupRef.current = text;
     
-    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
-      setErrorMessage('Extension context not available. Please ensure the extension is installed and refresh the page.');
-      setUiState('ERROR');
-      return;
-    }
-
-    try {
-      chrome.runtime.sendMessage(
-        {
-          type: 'EXPLAIN_TEXT',
-          payload: { text, context }
-        },
-        (response) => {
-          // Check lastError to handle extension context invalidation or disconnect
-          if (typeof chrome !== 'undefined' && chrome.runtime?.lastError) {
-            if (activeLookupRef.current !== text) return;
-            setErrorMessage(chrome.runtime.lastError.message || 'Extension connection error. Please refresh the page.');
-            setUiState('ERROR');
-            return;
-          }
-
-          // Ensure we only process if this is still the active lookup
-          if (activeLookupRef.current !== text) return;
-          
-          if (response && response.success) {
-            setExplanation(response.data);
-            setIsCached(!!response.cached);
-            setUiState('EXPLAINED');
-          } else {
-            setErrorMessage(response?.error || 'Failed to fetch description. Make sure API key is configured.');
-            setUiState('ERROR');
-          }
-        }
-      );
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to communicate with extension background script.');
-      setUiState('ERROR');
-    }
-  };
-
-  const lookupPlace = () => {
-    setPlaceLoading(true);
-    setPlaceError('');
-    const title = (explanation?.title || selectionText).trim();
-    const query = `${title} ${contextText}`.trim();
-    chrome.runtime.sendMessage({ type: 'LOOKUP_PLACE', payload: { query, fallbackQuery: title } }, (response) => {
-      setPlaceLoading(false);
-      if (chrome.runtime.lastError || !response?.success) {
-        setPlaceError(response?.error || chrome.runtime.lastError?.message || 'Place lookup failed.');
+    requestExplanation(text, context).then(
+      ({ data, cached }) => {
+        // Ensure we only process if this is still the active lookup
+        if (activeLookupRef.current !== text) return;
+        setExplanation(data);
+        setIsCached(cached);
+        setUiState('EXPLAINED');
+      },
+      (err) => {
+        if (activeLookupRef.current !== text) return;
+        setErrorMessage(err?.message || 'Extension connection error. Please refresh the page.');
+        setUiState('ERROR');
       }
-    });
+    );
   };
+
+  // Right-click "Explain with Huh?". Replies false when this page has no usable selection
+  // (PDFs, text fields), so the background worker opens the result window instead.
+  useEffect(() => {
+    const handleMessage = (
+      request: { type?: string },
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (handled: boolean) => void
+    ) => {
+      if (request.type !== 'EXPLAIN_SELECTION') return;
+
+      const selection = window.getSelection();
+      const text = selection?.toString().trim();
+      const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+      if (!selection || !text || !rect || (!rect.width && !rect.height)) {
+        sendResponse(false);
+        return;
+      }
+
+      const context = extractContext(selection);
+      setSelectionText(text);
+      setContextText(context);
+      setSelectionRect(rect);
+      performLookup(text, context);
+      sendResponse(true);
+    };
+
+    chrome.runtime.onMessage.addListener(handleMessage);
+    return () => chrome.runtime.onMessage.removeListener(handleMessage);
+  }, []);
 
   // Main listener for normal text selection
   useEffect(() => {
@@ -403,6 +388,7 @@ function FloatingManager() {
       const shadowHost = document.getElementById('huh-root');
       if (shadowHost && path.includes(shadowHost)) return;
       
+      activeLookupRef.current = null; // ignore a lookup that finishes after being dismissed
       setUiState('IDLE');
       setCardPosition(null);
     };
@@ -434,8 +420,8 @@ function FloatingManager() {
       cardX = 16;
     }
     
-    // Check bottom screen boundary (Estimated card height 180px)
-    const estimatedCardHeight = 180;
+    // Check bottom screen boundary (estimated card height; the photo makes it taller)
+    const estimatedCardHeight = isPerson(explanation) ? 240 : 180;
     if (selectionRect.bottom + 8 + estimatedCardHeight > window.innerHeight) {
       cardY = selectionRect.top - estimatedCardHeight - 8;
     }
@@ -505,10 +491,7 @@ function FloatingManager() {
 
     const target = e.target as HTMLElement;
     if (
-      target.tagName === 'BUTTON' ||
-      target.tagName === 'A' ||
-      target.closest('.huh-close-btn') ||
-      target.closest('.huh-retry-btn')
+      target.closest('button, a') // closest() also covers icons inside buttons
     ) {
       return;
     }
@@ -583,66 +566,23 @@ function FloatingManager() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
         >
-          <button className="huh-close-btn" onClick={() => setUiState('IDLE')}>
+          <button className="huh-close-btn" onClick={() => { activeLookupRef.current = null; setUiState('IDLE'); }}>
             &times;
           </button>
           
-          {uiState === 'LOADING' && (
-            <div className="huh-skeleton">
-              <div className="huh-shimmer huh-skeleton-title"></div>
-              <div className="huh-shimmer huh-skeleton-badge"></div>
-              <div className="huh-shimmer huh-skeleton-desc-1"></div>
-              <div className="huh-shimmer huh-skeleton-desc-2"></div>
-              <div className="huh-shimmer huh-skeleton-desc-3"></div>
-            </div>
-          )}
+          {uiState === 'LOADING' && <LoadingView />}
 
           {uiState === 'EXPLAINED' && explanation && (
-            <>
-              <div className="huh-header">
-                <div className="huh-title">{explanation.title}</div>
-                <div className="huh-meta">
-                  <span className="huh-type-badge">{explanation.type}</span>
-                  {explanation.subtitle && (
-                    <span className="huh-subtitle">&middot; {explanation.subtitle}</span>
-                  )}
-                </div>
-              </div>
-              
-              <div className="huh-divider"></div>
-              
-              <div className="huh-description">
-                {explanation.description}
-              </div>
-
-              {explanation.isAplace && (
-                <>
-                  <button className="huh-place-btn" onClick={lookupPlace} disabled={placeLoading}>
-                    {placeLoading ? 'Opening Maps…' : 'Open in Google Maps'}
-                  </button>
-                  {placeError && <div className="huh-place-error">{placeError}</div>}
-                </>
-              )}
-              
-              {isCached && (
-                <div className="huh-footer">
-                  Instant Cache Hit
-                </div>
-              )}
-            </>
+            <ExplanationView
+              explanation={explanation}
+              text={selectionText}
+              context={contextText}
+              cached={isCached}
+            />
           )}
 
           {uiState === 'ERROR' && (
-            <div className="huh-error-container">
-              <div className="huh-error-icon">⚠️</div>
-              <div className="huh-error-text">{errorMessage}</div>
-              <button 
-                className="huh-retry-btn" 
-                onClick={() => performLookup(selectionText, contextText)}
-              >
-                Retry
-              </button>
-            </div>
+            <ErrorView message={errorMessage} onRetry={() => performLookup(selectionText, contextText)} />
           )}
         </div>
       )}

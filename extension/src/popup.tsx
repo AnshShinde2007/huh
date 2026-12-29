@@ -471,6 +471,13 @@ export default function Popup() {
             </div>
           )}
 
+          {/* Status (token connect, clear cache) */}
+          {byokStatus && (
+            <div className={`p-status ${byokStatus.ok ? 'p-status--ok' : 'p-status--err'}`}>
+              {byokStatus.msg}
+            </div>
+          )}
+
           {/* Sign-out if logged in */}
           {isLinked && (
             <button

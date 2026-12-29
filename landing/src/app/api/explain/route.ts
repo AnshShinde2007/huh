@@ -1,7 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { authenticateRequest, corsHeaders, getAdminDb, jsonWithCors } from "@/lib/firebaseAdmin";
 
-const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders });
@@ -70,7 +70,8 @@ Return ONLY a valid JSON object with these exact keys:
 - "type": Exactly one of: "Word", "Company", "Person", "Technology", "Technical concept", "Acronym", "Organization", "Product", "Place", "General concept", "Unknown".
 - "subtitle": A brief 2-3 word classification subtitle (e.g. "Container orchestration" for Kubernetes).
 - "description": 1-3 sentences, strictly under 60 words. Avoid historical trivia, filler, or prompt meta-text.
-- "isAplace": Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).`;
+- "isAplace": Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).
+- "pronunciation": String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.`;
 
     const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -103,6 +104,7 @@ Return ONLY a valid JSON object with these exact keys:
       subtitle: String(parsed.subtitle || ""),
       description: String(parsed.description || ""),
       isAplace: String(parsed.isAplace ?? parsed.type === "Place").toLowerCase() === "true",
+      pronunciation: String(parsed.pronunciation || ""),
     };
 
     await userRef.collection("history").add({

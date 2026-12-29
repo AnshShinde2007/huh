@@ -20,6 +20,7 @@
 
 - **Select to explain** — highlight any text; a `huh?` button appears near the selection
 - **Alt+Click** — click any word while holding `Alt` to look it up without selecting
+- **Right-click → Explain with Huh?** — works on selected text, including in PDFs, where the result opens in a small window
 - **Context-aware** — extracts up to 500 characters of surrounding text from the page to disambiguate the selection before sending to AI
 - **Multi-provider** — works with Gemini, Claude, OpenAI, Groq, OpenRouter, and xAI Grok
 - **Smart caching** — identical lookups return instantly from local cache (up to 100 entries, Jaccard-similarity matched)
@@ -35,7 +36,7 @@
 | **Google Gemini** | `gemini-3.8-flash` |
 | **Anthropic Claude** | `claude-3-5-haiku-latest`, `claude-3-7-sonnet` |
 | **OpenAI** | `gpt-4o-mini`, `gpt-4o` |
-| **Groq** | `llama-3.3-70b-versatile`, `moonshotai/kimi-k2-instruct` |
+| **Groq** | `openai/gpt-oss-120b`, `moonshotai/kimi-k2-instruct` |
 | **OpenRouter** | Any model available on openrouter.ai |
 | **xAI Grok** | `grok-4.5`, `grok-2` |
 

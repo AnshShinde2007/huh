@@ -1,6 +1,6 @@
 /* src/content.css */
 
-:host {
+:host, .huh-window {
   /* Scoped CSS variables inside Shadow DOM */
   --huh-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --huh-bg-card: rgba(17, 24, 39, 0.95); /* Dark background by default for premium dictionary contrast */
@@ -117,9 +117,42 @@
 /* Header contents */
 .huh-header {
   display: flex;
+  gap: 12px;
+  padding-right: 20px; /* space for close button */
+}
+
+.huh-heading {
+  display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-right: 20px; /* space for close button */
+  min-width: 0;
+}
+
+/* Person layout: photo on the left, name and tags beside it */
+.huh-header-person .huh-heading {
+  flex: 1;
+  justify-content: center;
+  gap: 6px;
+}
+
+.huh-header-person .huh-meta {
+  flex-wrap: wrap;
+}
+
+.huh-photo {
+  width: 88px;
+  height: 88px;
+  flex-shrink: 0;
+  border-radius: var(--huh-radius-md);
+  border: 1px solid var(--huh-border);
+  object-fit: cover;
+  object-position: center 20%; /* portraits: keep the face in frame */
+}
+
+.huh-wiki-link {
+  color: var(--huh-text-subtitle);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .huh-title {
@@ -127,6 +160,38 @@
   font-weight: 700;
   color: var(--huh-text-title);
   word-break: break-word;
+}
+
+.huh-pronunciation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--huh-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.huh-ipa {
+  color: var(--huh-text-desc);
+}
+
+.huh-speak-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  color: var(--huh-text-subtitle);
+  cursor: pointer;
+}
+
+.huh-speak-btn:hover {
+  background-color: var(--huh-accent-light);
 }
 
 .huh-meta {
@@ -273,4 +338,27 @@
 @keyframes huh-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+/* Result window (explain.html): the card fills the window instead of floating */
+.huh-window {
+  margin: 0;
+  background: #111827;
+}
+
+.huh-window .huh-card {
+  position: static;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  transform: none;
+  animation: none;
+  cursor: auto;
+  touch-action: auto;
+}
+
+.huh-window .huh-header {
+  padding-right: 0; /* no close button here */
 }

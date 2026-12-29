@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test \"src/lib/research/**/*.test.ts\""
   },
   "dependencies": {
     "firebase": "^12.18.0",

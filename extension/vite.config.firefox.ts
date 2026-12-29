@@ -15,6 +15,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, 'index.html'),
+        explain: resolve(import.meta.dirname, 'explain.html'),
         background: resolve(import.meta.dirname, 'src/background.ts'),
       },
       output: {

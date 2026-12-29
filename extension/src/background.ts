@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
 // src/background.ts
 import { API_BASE_URL } from './config';
+import { lookupPerson } from './wiki';
 
 interface CacheEntry {
   selection: string;
@@ -11,6 +12,7 @@ interface CacheEntry {
     subtitle: string;
     description: string;
     isAplace: boolean;
+    pronunciation?: string; // IPA without slashes; missing on older cache entries
   };
   timestamp: number;
 }
@@ -26,6 +28,7 @@ function normalizeExplanation(raw: any): CacheEntry['response'] {
     isAplace: flag === undefined || flag === null
       ? raw.type === 'Place'
       : String(flag).toLowerCase() === 'true',
+    pronunciation: String(raw.pronunciation ?? '').replace(/^[\s/[]+|[\s/\]]+$/g, ''),
   };
 }
 
@@ -167,7 +170,8 @@ Respond in a structured format with the following fields:
 - Subtitle: A brief 2-3 word classification subtitle (e.g. "Container orchestration" for Kubernetes).
 - Description: 1-3 sentences, strictly under 60 words. Avoid historical trivia, filler, or prompt meta-text. Use the surrounding context to give a context-specific explanation.
 - Type: Classify the entity into exactly one of these categories: Word, Company, Person, Technology, Technical concept, Acronym, Organization, Product, Place, General concept, Unknown.
-- isAplace: Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).`;
+- isAplace: Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).
+- Pronunciation: String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.`;
 
   if (provider === 'gemini') {
     const selectedModel = model || 'gemini-3.8-flash';
@@ -188,9 +192,10 @@ Respond in a structured format with the following fields:
             type: { type: 'STRING', description: 'Entity classification category' },
             subtitle: { type: 'STRING', description: 'A 2-3 word subtitle' },
             description: { type: 'STRING', description: '1-3 sentence explanation' },
-            isAplace: { type: 'BOOLEAN', description: 'Whether the selection is a specific physical location that can be found on a map' }
+            isAplace: { type: 'BOOLEAN', description: 'Whether the selection is a specific physical location that can be found on a map' },
+            pronunciation: { type: 'STRING', description: 'IPA of the selected word without slashes, or an empty string' }
           },
-          required: ['title', 'type', 'subtitle', 'description', 'isAplace']
+          required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation']
         }
       }
     };
@@ -236,9 +241,10 @@ Respond in a structured format with the following fields:
               type: { type: 'string' },
               subtitle: { type: 'string' },
               description: { type: 'string' },
-              isAplace: { type: 'boolean' }
+              isAplace: { type: 'boolean' },
+              pronunciation: { type: 'string' }
             },
-            required: ['title', 'type', 'subtitle', 'description', 'isAplace'],
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation'],
             additionalProperties: false
           },
           strict: true
@@ -289,9 +295,10 @@ Respond in a structured format with the following fields:
               type: { type: 'string', description: 'Classification category' },
               subtitle: { type: 'string', description: '2-3 word subtitle summary' },
               description: { type: 'string', description: 'Concise explanation under 60 words' },
-              isAplace: { type: 'boolean', description: 'Whether the selection is a specific physical location that can be found on a map' }
+              isAplace: { type: 'boolean', description: 'Whether the selection is a specific physical location that can be found on a map' },
+              pronunciation: { type: 'string', description: 'IPA of the selected word without slashes, or an empty string' }
             },
-            required: ['title', 'type', 'subtitle', 'description', 'isAplace']
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation']
           }
         }
       ],
@@ -332,7 +339,7 @@ Respond in a structured format with the following fields:
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -368,7 +375,7 @@ Respond in a structured format with the following fields:
       const body = {
         model: selectedModel,
         messages: [
-          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
+          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
         ],
         response_format: { type: 'json_object' }
       };
@@ -402,7 +409,7 @@ Respond in a structured format with the following fields:
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean).' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -479,6 +486,52 @@ async function saveHistoryToCloud(
   });
 }
 
+const MENU_ID = 'explain-selection';
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_ID, title: 'Explain with Huh?', contexts: ['selection'] });
+  });
+});
+
+// PDFs don't expose the text around the selection, so the document name is the only hint
+function getDocumentHint(title: string | undefined, pageUrl: string | undefined): string {
+  let name = title || '';
+  if (!name) {
+    try {
+      const file = decodeURIComponent((pageUrl || '').split(/[?#]/)[0].split('/').pop() || '');
+      if (/\.pdf$/i.test(file)) name = file.replace(/\.pdf$/i, '');
+    } catch {
+      // Malformed URL encoding: go without a hint
+    }
+  }
+  return name ? `From a document titled: ${name}` : '';
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const text = (info.selectionText || '').trim();
+  if (info.menuItemId !== MENU_ID || !text) return;
+
+  // Prefer the in-page card. The content script only runs in the top frame.
+  if (tab?.id !== undefined && tab.id >= 0 && !info.frameId) {
+    const handled = await chrome.tabs
+      .sendMessage(tab.id, { type: 'EXPLAIN_SELECTION' }, { frameId: 0 })
+      .catch(() => false);
+    if (handled) return;
+  }
+
+  // Pass the text through session storage to keep it out of the URL and browser history
+  const id = crypto.randomUUID();
+  const context = getDocumentHint(tab?.title, info.pageUrl);
+  await chrome.storage.session.set({ [`lookup:${id}`]: { text, context } });
+  await chrome.windows.create({
+    url: chrome.runtime.getURL(`explain.html?id=${id}`),
+    type: 'popup',
+    width: 380,
+    height: 360,
+  });
+});
+
 // Listen to message from content script
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.type === 'LOOKUP_PLACE') {
@@ -518,6 +571,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         sendResponse({ success: false, error: error.message || 'Place lookup failed.' });
       }
     })();
+    return true;
+  }
+
+  if (request.type === 'LOOKUP_PERSON') {
+    lookupPerson(request.payload)
+      .then((data) => sendResponse({ success: true, data }))
+      .catch((error) => sendResponse({ success: false, error: error.message }));
     return true;
   }
 
