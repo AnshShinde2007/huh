@@ -1,0 +1,42 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Credits are spent and refunded only by the server (Admin SDK bypasses
+    // these rules). Clients may only set the initial 25.
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+          ['email', 'credits', 'linkToken', 'createdAt', 'updatedAt'])
+        && request.resource.data.credits == 25;
+
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+          ['email', 'credits', 'linkToken', 'updatedAt'])
+        && (request.resource.data.get('credits', null) == resource.data.get('credits', null)
+          || (!('credits' in resource.data) && request.resource.data.credits == 25));
+
+      // No delete: deleting and recreating the profile would reset credits.
+
+      match /history/{itemId} {
+        allow read, delete: if isOwner(uid);
+      }
+    }
+
+    // Tokens act as API credentials, so clients can never read them here.
+    match /linkTokens/{token} {
+      allow create: if request.auth != null
+        && token.matches('^huh_[0-9a-f]{48}$')
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null
+        && resource.data.uid == request.auth.uid;
+    }
+  }
+}
