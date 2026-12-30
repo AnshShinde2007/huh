@@ -1,4 +1,5 @@
 import { FieldValue } from "firebase-admin/firestore";
+import { after } from "next/server";
 import { authenticateRequest, corsHeaders, getAdminDb, jsonWithCors } from "@/lib/firebaseAdmin";
 
 const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
@@ -83,6 +84,8 @@ Return ONLY a valid JSON object with these exact keys:
         model: GROQ_MODEL,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
+        // Short definitions don't need long reasoning. Other models may reject this setting.
+        ...(GROQ_MODEL.includes("gpt-oss") ? { reasoning_effort: "low" } : {}),
       }),
     });
 
@@ -107,13 +110,19 @@ Return ONLY a valid JSON object with these exact keys:
       pronunciation: String(parsed.pronunciation || ""),
     };
 
-    await userRef.collection("history").add({
-      selection: text,
-      context,
-      ...result,
-      source: "groq-credits",
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    // Saved after the response is sent, so the user doesn't wait for it
+    after(() =>
+      userRef
+        .collection("history")
+        .add({
+          selection: text,
+          context,
+          ...result,
+          source: "groq-credits",
+          createdAt: FieldValue.serverTimestamp(),
+        })
+        .catch((e) => console.error("Could not save lookup history:", e))
+    );
 
     return jsonWithCors({ ...result, creditsRemaining: creditsAfter });
   } catch (err: unknown) {
