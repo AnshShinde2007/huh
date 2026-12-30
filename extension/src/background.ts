@@ -1,6 +1,6 @@
 /// <reference types="chrome" />
 // src/background.ts
-import { lookupCompany, lookupIndex } from './company';
+import { lookupCompany, lookupMarket } from './company';
 import { API_BASE_URL } from './config';
 import { lookupPerson } from './wiki';
 
@@ -14,6 +14,7 @@ interface CacheEntry {
     description: string;
     isAplace: boolean;
     pronunciation?: string; // IPA without slashes; missing on older cache entries
+    ticker?: string; // Yahoo Finance symbol, '' if it isn't traded; missing on older cache entries
   };
   timestamp: number;
 }
@@ -30,6 +31,7 @@ function normalizeExplanation(raw: any): CacheEntry['response'] {
       ? raw.type === 'Place'
       : String(flag).toLowerCase() === 'true',
     pronunciation: String(raw.pronunciation ?? '').replace(/^[\s/[]+|[\s/\]]+$/g, ''),
+    ticker: String(raw.ticker ?? '').trim(),
   };
 }
 
@@ -54,11 +56,12 @@ async function getCachedExplanation(selection: string, context: string): Promise
   
   const normalizedSelection = selection.trim().toLowerCase();
   
-  // Find cache matches for the selection. Entries saved before isAplace existed are
-  // skipped so they get looked up again with the flag.
+  // Find cache matches for the selection. Entries saved before isAplace or ticker
+  // existed are skipped so they get looked up again with them.
   const matches = cache.filter(entry =>
     entry.selection.trim().toLowerCase() === normalizedSelection &&
-    typeof entry.response.isAplace === 'boolean'
+    typeof entry.response.isAplace === 'boolean' &&
+    typeof entry.response.ticker === 'string'
   );
   if (matches.length === 0) return null;
   
@@ -174,7 +177,8 @@ Respond in a structured format with the following fields:
 - Description: 1-3 sentences, strictly under 60 words. Avoid historical trivia, filler, or prompt meta-text. Use the surrounding context to give a context-specific explanation.
 - Type: Classify the entity into exactly one of these categories: Word, Company, Person, Technology, Technical concept, Acronym, Organization, Product, Place, General concept, Unknown.
 - isAplace: Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).
-- Pronunciation: String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.`;
+- Pronunciation: String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.
+- Ticker: String. The Yahoo Finance symbol to chart if, in this context, the selected text refers to a specific traded instrument or market price, otherwise an empty string. Covers listed companies (AAPL, RELIANCE.NS), ETFs (SPY, NIFTYBEES.NS), mutual and index funds (VFIAX), REITs (O), indexes (^GSPC, ^NSEI), commodities (GC=F for gold, CL=F for crude oil), futures (ES=F), cryptocurrencies (BTC-USD), currencies (EURUSD=X for EUR/USD; INR=X for the Indian rupee against the US dollar; DX-Y.NYB for the US dollar) and US government debt by maturity (^IRX for 13 weeks, ^FVX for 5 years, ^TNX for 10 years, ^TYX for 30 years). For an option contract, use its underlying's symbol. If it is a traded fund or coin whose symbol you do not know, use its full name. Empty string for private companies, bonds Yahoo does not list, general categories ("ETFs", "bonds"), and words not used in a financial or commodity sense ("gold medal").`;
 
   if (provider === 'gemini') {
     const selectedModel = model || 'gemini-3.8-flash';
@@ -196,9 +200,10 @@ Respond in a structured format with the following fields:
             subtitle: { type: 'STRING', description: 'A 2-3 word subtitle' },
             description: { type: 'STRING', description: '1-3 sentence explanation' },
             isAplace: { type: 'BOOLEAN', description: 'Whether the selection is a specific physical location that can be found on a map' },
-            pronunciation: { type: 'STRING', description: 'IPA of the selected word without slashes, or an empty string' }
+            pronunciation: { type: 'STRING', description: 'IPA of the selected word without slashes, or an empty string' },
+            ticker: { type: 'STRING', description: 'Yahoo Finance symbol, or an empty string' }
           },
-          required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation']
+          required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation', 'ticker']
         }
       }
     };
@@ -245,9 +250,10 @@ Respond in a structured format with the following fields:
               subtitle: { type: 'string' },
               description: { type: 'string' },
               isAplace: { type: 'boolean' },
-              pronunciation: { type: 'string' }
+              pronunciation: { type: 'string' },
+              ticker: { type: 'string' }
             },
-            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation'],
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation', 'ticker'],
             additionalProperties: false
           },
           strict: true
@@ -299,9 +305,10 @@ Respond in a structured format with the following fields:
               subtitle: { type: 'string', description: '2-3 word subtitle summary' },
               description: { type: 'string', description: 'Concise explanation under 60 words' },
               isAplace: { type: 'boolean', description: 'Whether the selection is a specific physical location that can be found on a map' },
-              pronunciation: { type: 'string', description: 'IPA of the selected word without slashes, or an empty string' }
+              pronunciation: { type: 'string', description: 'IPA of the selected word without slashes, or an empty string' },
+              ticker: { type: 'string', description: 'Yahoo Finance symbol, or an empty string' }
             },
-            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation']
+            required: ['title', 'type', 'subtitle', 'description', 'isAplace', 'pronunciation', 'ticker']
           }
         }
       ],
@@ -345,7 +352,7 @@ Respond in a structured format with the following fields:
       body: JSON.stringify({
         model: model || 'deepseek-flash',
         messages: [
-          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object with these keys, for example: {"title": "Kubernetes", "type": "Technology", "subtitle": "Container orchestration", "description": "...", "isAplace": false, "pronunciation": "ˌkuːbərˈnɛtiːz"}' }
+          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object with these keys, for example: {"title": "Kubernetes", "type": "Technology", "subtitle": "Container orchestration", "description": "...", "isAplace": false, "pronunciation": "ˌkuːbərˈnɛtiːz", "ticker": ""}' }
         ],
         response_format: { type: 'json_object' },
         // Thinking is on by default and slows down short lookups
@@ -374,7 +381,7 @@ Respond in a structured format with the following fields:
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation, ticker.' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -410,7 +417,7 @@ Respond in a structured format with the following fields:
       const body = {
         model: selectedModel,
         messages: [
-          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
+          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation, ticker.' }
         ],
         response_format: { type: 'json_object' }
       };
@@ -444,7 +451,7 @@ Respond in a structured format with the following fields:
     const body = {
       model: selectedModel,
       messages: [
-        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation.' }
+        { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object matching schema with keys: title, type, subtitle, description, isAplace (boolean), pronunciation, ticker.' }
       ],
       response_format: { type: 'json_object' }
     };
@@ -637,8 +644,8 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true;
   }
 
-  if (request.type === 'LOOKUP_COMPANY' || request.type === 'LOOKUP_INDEX') {
-    const lookup = request.type === 'LOOKUP_INDEX' ? lookupIndex : lookupCompany;
+  if (request.type === 'LOOKUP_COMPANY' || request.type === 'LOOKUP_MARKET') {
+    const lookup = request.type === 'LOOKUP_MARKET' ? lookupMarket : lookupCompany;
     lookup(request.payload)
       .then((data) => sendResponse({ success: true, data }))
       .catch((error) => sendResponse({ success: false, error: error.message }));

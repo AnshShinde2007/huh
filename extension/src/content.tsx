@@ -6,6 +6,11 @@ import cssStyles from './content.css?inline';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
 import { getCardWidth, hasStockGraph, isPerson, requestExplanation, type ExplanationResponse } from './explanation';
 
+// Recharts' store calls these without `window`, which throws in Firefox content scripts and
+// takes the whole card down. The page doesn't see this change.
+window.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+window.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+
 type UIState = 'IDLE' | 'TRIGGER_SHOWING' | 'LOADING' | 'EXPLAINED' | 'ERROR';
 
 interface Rect {

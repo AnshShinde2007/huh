@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Huh?",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "See something you don't know? Huh?",
   "action": {
     "default_popup": "index.html"

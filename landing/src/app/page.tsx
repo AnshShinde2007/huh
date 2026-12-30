@@ -48,7 +48,7 @@ export default function LandingPage() {
 
         <section id="pricing" className={styles.section}>
           <h2>Pricing</h2>
-          <p>You get 25 free credits when you sign up. One new explanation uses one credit.</p>
+          <p>You get 250 free credits when you sign up. One new explanation uses one credit.</p>
           <p>Or use your own API key from Claude, ChatGPT, Gemini, Groq and others. That uses no credits; you pay your provider directly.</p>
         </section>
 

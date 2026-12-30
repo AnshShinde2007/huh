@@ -10,7 +10,7 @@ When reading articles, documentation, or web apps, encountering unfamiliar acron
 
 - **Zero-tab-switching lookups:** Explains selected text using the surrounding paragraph/element context so ambiguous terms (e.g., "Apple", "Inference", "React") are interpreted accurately.
 - **Two ways to power AI lookups:**
-  1. **Cloud Credits (Managed):** Sign in on the `landing` web app, get a personal `huh_` link token (initialized with 25 credits), and use server-side Groq (`openai/gpt-oss-120b`) with automatic lookup history saved to Firestore.
+  1. **Cloud Credits (Managed):** Sign in on the `landing` web app, get a personal `huh_` link token (initialized with 250 credits), and use server-side Groq (`openai/gpt-oss-120b`) with automatic lookup history saved to Firestore.
   2. **BYOK (Bring Your Own Key):** Paste your own API key in the extension popup for **Claude** (Anthropic), **ChatGPT** (OpenAI), **Grok** (xAI / OpenRouter), **Groq**, **OpenRouter**, **Gemini**, or **DeepSeek**—requests go directly from the extension background worker to the chosen provider.
 - **Cross-browser support:** Manifest V3 builds for both Chrome (`dist-chrome` / `dist`) and Firefox (`dist-firefox`).
 
@@ -51,13 +51,13 @@ The repository (`e:\huh`) is structured into three parts:
 
 #### Landing Web App & API (`landing/`)
 - **Firebase Auth (`src/app/page.tsx`, `src/lib/firebase.ts`):** Google, GitHub, and Email/Password sign-in & sign-up.
-- **User & Token Provisioning:** Automatically creates a `users/{uid}` document in Firestore with **25 initial credits** and a random `huh_<48-hex>` `linkToken`, indexed in `linkTokens/{token}`.
+- **User & Token Provisioning:** Automatically creates a `users/{uid}` document in Firestore with **250 initial credits** and a random `huh_<48-hex>` `linkToken`, indexed in `linkTokens/{token}`.
 - **Real-time Dashboard:** Displays credit balance, revealable/copyable link token, token regeneration (revoking the old token), and a live feed of the latest 50 lookup history items with a "Clear history" action.
 - **Next.js API Routes (`src/app/api/`):**
   - `GET /api/me` — Validates `Bearer huh_...` token and returns `uid`, `email`, and `credits`.
   - `POST /api/explain` — Atomically deducts 1 credit in a Firestore transaction, calls Groq (`openai/gpt-oss-120b`), saves the result to `users/{uid}/history`, and refunds the credit if the Groq call fails.
   - `POST /api/history` — Saves BYOK lookup history for linked users.
-- **Firestore security rules (`firestore.rules`, `firebase.json`):** Users can read only their own profile and history. New profiles must start with 25 credits, and only the server can change the balance after that. Link tokens can be created and deleted by their owner but never read from the browser. Pushing to GitHub does not publish the rules; use the Firebase Console or `npx firebase-tools deploy --only firestore:rules --project <project-id>`.
+- **Firestore security rules (`firestore.rules`, `firebase.json`):** Users can read only their own profile and history. New profiles must start with 250 credits, and only the server can change the balance after that. Link tokens can be created and deleted by their owner but never read from the browser. Pushing to GitHub does not publish the rules; use the Firebase Console or `npx firebase-tools deploy --only firestore:rules --project <project-id>`.
 - **Hosting:** Deployed on Vercel at `https://huh-orcin.vercel.app`. Vercel needs `FIREBASE_SERVICE_ACCOUNT_JSON`, `GROQ_API_KEY` and the seven `NEXT_PUBLIC_FIREBASE_*` settings (the build fails without the public ones). Redeploy after changing any of them. As of 2026-12-30 the site is live, and the extension's Connect button works with it.
 
 #### Standalone Express Backend (`backend/`)

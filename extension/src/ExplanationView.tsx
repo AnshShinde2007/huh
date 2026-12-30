@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts';
 import type { CompanyInfo, StockInfo } from './company';
-import { hasStockGraph, isCompany, isPerson, isStockIndex, speak, toSpokenWord, type ExplanationResponse } from './explanation';
+import { hasStockGraph, isCompany, isMarket, isPerson, speak, toSpokenWord, type ExplanationResponse } from './explanation';
 import type { PersonInfo } from './wiki';
 
 export function LoadingView() {
@@ -61,14 +61,14 @@ function StockChart({ stock }: { stock: StockInfo }) {
 const trendClass = (stock: StockInfo) => (stock.changePercent >= 0 ? 'huh-stock-up' : 'huh-stock-down');
 
 function StockPrice({ stock }: { stock: StockInfo }) {
-  const { symbol, price, changePercent, url } = stock;
+  const { symbol, label, price, change, url } = stock;
   return (
     <a className="huh-stock-price" href={url} target="_blank" rel="noopener noreferrer" draggable={false} title={`${symbol} on Yahoo Finance`}>
       {price}
       <span className="huh-stock-caption">
-        {symbol} &middot; 1M{' '}
+        {label} &middot; 1M{' '}
         <span className={trendClass(stock)}>
-          {changePercent >= 0 ? '+' : '−'}{Math.abs(changePercent).toFixed(1)}%
+          {change}
         </span>
       </span>
     </a>
@@ -86,9 +86,9 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
   const [placeError, setPlaceError] = useState('');
   const [placeLoading, setPlaceLoading] = useState(false);
   const [details, setDetails] = useState<PersonInfo | CompanyInfo | null>(null);
-  const isIndex = isStockIndex(explanation);
   const hasDetails = isPerson(explanation) || hasStockGraph(explanation);
   const [detailsLoading, setDetailsLoading] = useState(hasDetails);
+  const photoLoading = detailsLoading && !isMarket(explanation); // only people and companies have one
   const stock = details && 'stock' in details ? details.stock : null;
   const spokenWord = toSpokenWord(text);
 
@@ -105,19 +105,19 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
     });
   };
 
-  // People and companies get a photo and wiki link, listed companies and indexes a price,
+  // People and companies get a photo and wiki link, anything traded a price,
   // loaded after the text so it isn't held up
   useEffect(() => {
     if (!isPerson(explanation) && !hasStockGraph(explanation)) return;
 
     let stale = false;
-    const { title, subtitle, description } = explanation;
+    const { title, subtitle, description, ticker } = explanation;
     const load = async () => {
       let info: PersonInfo | CompanyInfo | null = null;
       try {
         const response = await chrome.runtime.sendMessage({
-          type: isPerson(explanation) ? 'LOOKUP_PERSON' : isStockIndex(explanation) ? 'LOOKUP_INDEX' : 'LOOKUP_COMPANY',
-          payload: { title, subtitle, description },
+          type: isPerson(explanation) ? 'LOOKUP_PERSON' : isMarket(explanation) ? 'LOOKUP_MARKET' : 'LOOKUP_COMPANY',
+          payload: { title, subtitle, description, ticker },
         });
         if (response?.success) info = response.data;
       } catch {
@@ -133,8 +133,8 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
 
   return (
     <>
-      <div className={`huh-header ${(detailsLoading && !isIndex) || details?.photo ? 'huh-header-photo' : ''} ${stock ? 'huh-header-stock' : ''}`}>
-        {detailsLoading && !isIndex && <div className="huh-photo huh-shimmer"></div>}
+      <div className={`huh-header ${photoLoading || details?.photo ? 'huh-header-photo' : ''} ${stock ? 'huh-header-stock' : ''}`}>
+        {photoLoading && <div className="huh-photo huh-shimmer"></div>}
         {details?.photo && (
           <img
             className={`huh-photo ${isCompany(explanation) ? 'huh-logo' : ''}`}

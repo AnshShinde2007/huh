@@ -7,20 +7,20 @@ service cloud.firestore {
     }
 
     // Credits are spent and refunded only by the server (Admin SDK bypasses
-    // these rules). Clients may only set the initial 25.
+    // these rules). Clients may only set the initial 250.
     match /users/{uid} {
       allow get: if isOwner(uid);
 
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(
           ['email', 'credits', 'linkToken', 'createdAt', 'updatedAt'])
-        && request.resource.data.credits == 25;
+        && request.resource.data.credits == 250;
 
       allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
           ['email', 'credits', 'linkToken', 'updatedAt'])
         && (request.resource.data.get('credits', null) == resource.data.get('credits', null)
-          || (!('credits' in resource.data) && request.resource.data.credits == 25));
+          || (!('credits' in resource.data) && request.resource.data.credits == 250));
 
       // No delete: deleting and recreating the profile would reset credits.
 

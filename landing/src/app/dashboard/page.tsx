@@ -88,7 +88,7 @@ export default function DashboardPage() {
           const initialCredits =
             snap.exists() && typeof snap.data().credits === "number"
               ? snap.data().credits
-              : 25;
+              : 250;
 
           await setDoc(
             userRef,

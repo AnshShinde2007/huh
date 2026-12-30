@@ -117,7 +117,8 @@ Return ONLY a valid JSON object with these exact keys:
 - "subtitle": A brief 2-3 word classification subtitle (e.g. "Container orchestration" for Kubernetes).
 - "description": 1-3 sentences, strictly under 60 words. Avoid historical trivia, filler, or prompt meta-text.
 - "isAplace": Boolean. true only if, in this context, the selected text refers to a specific real-world physical location that someone could look up on a map (e.g. a city, country, landmark, university, college, school, restaurant, cafe, hotel, hospital, museum, shop, venue, airport or address). A named university, restaurant or similar institution with a physical site counts as a place even when its type is Organization or Company, and even if the text is about something other than visiting it (e.g. "She studied at Stanford University" is true). false for everything else, including ordinary words, generic unnamed places ("a restaurant", "the university"), people, software, fictional places, and companies or organizations that are not themselves a place people go to (e.g. Google or OpenAI as a business).
-- "pronunciation": String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.`;
+- "pronunciation": String. If the selected text is a single word, name or acronym, its IPA pronunciation as used in this context, without surrounding slashes (e.g. "ˌkuːbərˈnɛtiːz" for Kubernetes; "lɛd" for "lead" the metal). Transcribe the selected text itself, not the title. Empty string for phrases and sentences.
+- "ticker": String. The Yahoo Finance symbol to chart if, in this context, the selected text refers to a specific traded instrument or market price, otherwise an empty string. Covers listed companies (AAPL, RELIANCE.NS), ETFs (SPY, NIFTYBEES.NS), mutual and index funds (VFIAX), REITs (O), indexes (^GSPC, ^NSEI), commodities (GC=F for gold, CL=F for crude oil), futures (ES=F), cryptocurrencies (BTC-USD), currencies (EURUSD=X for EUR/USD; INR=X for the Indian rupee against the US dollar; DX-Y.NYB for the US dollar) and US government debt by maturity (^IRX for 13 weeks, ^FVX for 5 years, ^TNX for 10 years, ^TYX for 30 years). For an option contract, use its underlying's symbol. If it is a traded fund or coin whose symbol you do not know, use its full name. Empty string for private companies, bonds Yahoo does not list, general categories ("ETFs", "bonds"), and words not used in a financial or commodity sense ("gold medal").`;
 
     const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -151,6 +152,7 @@ Return ONLY a valid JSON object with these exact keys:
       description: String(parsed.description || ''),
       isAplace: String(parsed.isAplace ?? parsed.type === 'Place').toLowerCase() === 'true',
       pronunciation: String(parsed.pronunciation || ''),
+      ticker: String(parsed.ticker || ''),
     };
 
     // 3. Save to user's Firestore history
