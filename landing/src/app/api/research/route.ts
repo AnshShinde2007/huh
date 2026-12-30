@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { authenticateRequest, corsHeaders, getAdminDb, jsonWithCors } from "@/lib/firebaseAdmin";
 import { ResearchError } from "@/lib/research/errors.ts";
 import { fetchPage } from "@/lib/research/extractor.ts";
+import { createFirecrawlFetcher } from "@/lib/research/firecrawl.ts";
 import { errorResponse } from "@/lib/research/http.ts";
 import { createGroqLlm } from "@/lib/research/llm.ts";
 import { runResearch, type ResearchDeps } from "@/lib/research/pipeline.ts";
@@ -26,6 +27,7 @@ function createDeps(): ResearchDeps {
     search: createSearchProvider(env),
     llm: createGroqLlm(env.GROQ_API_KEY),
     fetchPage,
+    fetchBlockedPage: env.FIRECRAWL_API_KEY ? createFirecrawlFetcher(env.FIRECRAWL_API_KEY) : undefined,
     // Separate models have separate per-minute limits on Groq
     plannerModel: env.RESEARCH_PLANNER_MODEL || "openai/gpt-oss-20b",
     reportModel: env.RESEARCH_MODEL || "openai/gpt-oss-120b",

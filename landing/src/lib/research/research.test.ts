@@ -4,9 +4,11 @@ import { buildReport } from "./citations.ts";
 import { dedupeByContent, dedupeByUrl, urlKey } from "./deduplicator.ts";
 import { ResearchError } from "./errors.ts";
 import { fetchPage, isPublicAddress, parseHtml } from "./extractor.ts";
+import { createFirecrawlFetcher } from "./firecrawl.ts";
 import { createGroqLlm, type Llm, type LlmRequest } from "./llm.ts";
 import { keyTerms, selectPassages } from "./passages.ts";
 import { runResearch, type ResearchDeps } from "./pipeline.ts";
+import { readPages } from "./read-pages.ts";
 import { createSearchProvider, type SearchProvider } from "./search-provider.ts";
 import { parseDate } from "./search-utils.ts";
 import { classifySource, rankSources } from "./source-ranker.ts";
@@ -86,11 +88,99 @@ test("private addresses are refused", async () => {
 
 test("page text excludes menus and scripts", () => {
   const page = parseHtml(`<html><head><meta property="article:published_time" content="2024-05-01T00:00:00Z"><meta content="The Site" property="og:site_name"></head>
-    <body><nav>Menu</nav><article><h1>Hi &amp; bye</h1><p>Body&#39;s text</p><script>evil()</script></article><footer>Foot</footer></body></html>`);
+    <body><nav>Menu</nav><article><h1>Hi &amp; bye</h1><p>Body&#39;s text</p><script>evil()</script></article><footer>Foot</footer></body></html>`, "https://a.com/x");
   assert.equal(page.publishedDate, "2024-05-01");
   assert.equal(page.publisher, "The Site");
   assert.match(page.text, /Hi & bye\n\nBody's text/);
   assert.doesNotMatch(page.text, /Menu|evil|Foot/);
+  assert.equal(page.partial, true, "too short to be recognised as an article");
+});
+
+test("articles are picked out of cluttered pages with paragraphs intact", () => {
+  const paragraphs = article("roof").split("\n\n");
+  const page = parseHtml(`<html><head><title>Roofs</title><meta property="og:site_name" content="Roof News"></head><body>
+    <div class="menu"><a href="/1">Home</a><a href="/2">Shop</a></div>
+    <div class="story">${paragraphs.map((p) => `<p>${p}</p>`).join("")}</div>
+    <div class="sidebar related"><a href="/3">Buy cheap tiles</a></div><script>evil()</script></body></html>`, "https://a.com/x");
+  assert.equal(page.partial, undefined);
+  assert.equal(page.publisher, "Roof News");
+  assert.ok(page.text.includes(paragraphs.slice(0, 3).join("\n\n")));
+  assert.doesNotMatch(page.text, /Shop|cheap tiles|evil/);
+  assert.equal(parseHtml(`<body><p>${"x ".repeat(600_000)}</p></body>`, "https://a.com/x").partial, true);
+});
+
+test("markup inside data attributes stays out of the text", () => {
+  const page = parseHtml(`<body><p data-mw='{"wt":"<b>junk</b> more"}'>Real text</p></body>`, "https://a.com/x");
+  assert.equal(page.text, "Real text");
+});
+
+test("Firecrawl returns page text, or null on any failure", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const read = createFirecrawlFetcher("k");
+  const respond = (body: unknown, status = 200) => t.mock.method(globalThis, "fetch", async () => Response.json(body as object, { status }));
+  const markdown = article("page");
+
+  respond({ data: { markdown, metadata: { statusCode: 200, "og:site_name": "Site", "article:published_time": "2024-05-01T00:00:00Z" } } });
+  assert.deepEqual(await read("https://a.com", signal()), { text: markdown, publisher: "Site", publishedDate: "2024-05-01" });
+  respond({ data: { markdown, metadata: { statusCode: 403 } } });
+  assert.equal(await read("https://a.com", signal()), null);
+  respond({ data: { markdown: "short", metadata: {} } });
+  assert.equal(await read("https://a.com", signal()), null);
+  for (const status of [401, 402, 408, 429, 500]) {
+    respond({}, status);
+    assert.equal(await read("https://a.com", signal()), null, String(status));
+  }
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  assert.equal(await read("https://a.com", signal()), null);
+  await assert.rejects(read("https://a.com", AbortSignal.abort()));
+});
+
+test("only the best unread pages are retried", async () => {
+  const pages = () => ["good", "blocked", "partial", "blocked2"].map((n) => candidate({ url: `https://${n}.com` }));
+  const page = (text: string, partial?: boolean) => ({ text, publisher: "", publishedDate: null, partial });
+  const fetchPage = async (url: string) =>
+    url.includes("good") ? page(article("good")) : url.includes("partial") ? page(article("messy"), true) : null;
+  const run = async (over: Partial<Parameters<typeof readPages>[1]>, list = pages()) => {
+    const retried: string[] = [];
+    await readPages(list, {
+      fetchPage, enough: 4, signal: signal(),
+      fetchBlockedPage: async (url) => { retried.push(url); return page(article("rescued")); },
+      ...over,
+    });
+    return { retried, list };
+  };
+
+  const normal = await run({});
+  assert.deepEqual(normal.retried, ["https://blocked.com", "https://blocked2.com"], "blocked pages before partly read ones");
+  assert.match(normal.list[1].content, /rescued/);
+  assert.match(normal.list[2].content, /messy/);
+  assert.match(normal.list[3].content, /rescued/);
+  assert.match((await run({}, pages().slice(0, 3))).list[2].content, /rescued/);
+  assert.deepEqual((await run({ enough: 1 })).retried, []);
+  assert.equal((await run({ fetchBlockedPage: undefined })).list[1].content, "");
+  assert.match((await run({ fetchBlockedPage: async () => null }, pages().slice(0, 3))).list[2].content, /messy/);
+
+  const hang = (_: string, s: AbortSignal) => new Promise<null>((_, reject) => {
+    const keepAlive = setTimeout(() => {}, 5000);
+    s.addEventListener("abort", () => { clearTimeout(keepAlive); reject(s.reason); });
+  });
+  const slow = await run({ fetchBlockedPage: hang, retryTimeMs: 20 }, pages().slice(0, 3));
+  assert.match(slow.list[2].content, /messy/);
+  const cancel = new AbortController();
+  setTimeout(() => cancel.abort(), 20);
+  await assert.rejects(run({ fetchBlockedPage: hang, signal: cancel.signal }));
+});
+
+test("Serper's direct answers become sources when they have a link", async (t) => {
+  const { search } = createSearchProvider({ SERPER_API_KEY: "k" });
+  const options = { maxResults: 5, news: false, signal: signal() };
+  const organic = [{ title: "O", link: "https://o.com", snippet: "s" }];
+  const respond = (body: object) => t.mock.method(globalThis, "fetch", async () => Response.json(body));
+
+  respond({ organic, answerBox: { title: "A", link: "https://a.com", snippet: "Answer" }, knowledgeGraph: { title: "G", description: "About", descriptionLink: "https://g.org" } });
+  assert.deepEqual((await search("q", options)).map((c) => [c.url, c.snippet]), [["https://a.com", "Answer"], ["https://g.org", "About"], ["https://o.com", "s"]]);
+  respond({ organic, answerBox: { answer: "42" }, knowledgeGraph: { title: "G", description: "About" } });
+  assert.deepEqual((await search("q", options)).map((c) => c.url), ["https://o.com"]);
 });
 
 const material: SourceMaterial[] = [1, 2].map((id) => ({
@@ -198,6 +288,15 @@ test("unreadable pages are disclosed, not hidden", async () => {
   const result = await runResearch(request(), "", deps({ search }).value, () => {}, signal());
   assert.ok(result.sources.every((s) => s.access === "snippet"));
   assert.match(result.report.limitations.join(), /4 of 4 sources could not be opened/);
+});
+
+test("Quick mode never uses the slower page reader", async () => {
+  for (const mode of ["quick", "standard"] as const) {
+    let retries = 0;
+    const search: SearchProvider = { name: "f", search: async (q) => [candidate({ url: `https://${q}.com`, snippet: "Solar panels preview" })] };
+    await runResearch(request({ mode }), "", deps({ search, fetchBlockedPage: async () => { retries++; return null; } }).value, () => {}, signal());
+    assert.equal(retries, mode === "quick" ? 0 : 2, mode);
+  }
 });
 
 test("some failed searches are tolerated, total failure and no results are errors", async () => {

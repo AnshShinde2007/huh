@@ -5,7 +5,33 @@ import './content.css';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
 import { requestExplanation, type ExplanationResponse } from './explanation';
 
-const root = createRoot(document.getElementById('root')!);
+const container = document.getElementById('root')!;
+const root = createRoot(container);
+
+// Keep the window as tall as the card, which grows when the result or a photo loads.
+// Sizes update in steps while a window opens or resizes, so only act once they hold still:
+// correcting from a half-updated size makes the window grow a little each time.
+let latestFit = 0;
+async function fitWindow() {
+  const fit = ++latestFit;
+  const { id } = await chrome.windows.getCurrent();
+  let previous = '';
+  for (let check = 0; check < 20 && id !== undefined && fit === latestFit; check++) {
+    const sizes = [window.outerWidth, window.outerHeight, window.innerWidth, window.innerHeight].join();
+    if (sizes === previous) {
+      // 2px spare: display scaling can round the size down
+      const wanted = Math.ceil(container.getBoundingClientRect().height) + 2;
+      const height = Math.min(wanted + window.outerHeight - window.innerHeight, screen.availHeight);
+      if (Math.abs(height - window.outerHeight) > 2) {
+        await chrome.windows.update(id, { height });
+      }
+    }
+    previous = sizes;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+new ResizeObserver(fitWindow).observe(container);
+
 const render = (view: React.ReactNode) => root.render(<div className="huh-card">{view}</div>);
 
 async function lookup() {

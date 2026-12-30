@@ -225,13 +225,19 @@ function FloatingManager() {
     );
   };
 
-  // Right-click "Explain with Huh?". Replies false when this page has no usable selection
-  // (PDFs, text fields), so the background worker opens the result window instead.
+  // Right-click "Explain with Huh?". When this page has no usable selection (PDFs, text fields),
+  // replies with the cursor position so the background worker can open the result window there.
   useEffect(() => {
+    // Stays null in PDFs: the browser's viewer doesn't pass mouse events to the page
+    let cursor: { x: number; y: number } | null = null;
+    const handleContextMenu = (e: MouseEvent) => {
+      cursor = { x: e.screenX, y: e.screenY };
+    };
+
     const handleMessage = (
       request: { type?: string },
       _sender: chrome.runtime.MessageSender,
-      sendResponse: (handled: boolean) => void
+      sendResponse: (reply: { handled: boolean; cursor?: { x: number; y: number } | null }) => void
     ) => {
       if (request.type !== 'EXPLAIN_SELECTION') return;
 
@@ -239,7 +245,7 @@ function FloatingManager() {
       const text = selection?.toString().trim();
       const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
       if (!selection || !text || !rect || (!rect.width && !rect.height)) {
-        sendResponse(false);
+        sendResponse({ handled: false, cursor });
         return;
       }
 
@@ -248,11 +254,15 @@ function FloatingManager() {
       setContextText(context);
       setSelectionRect(rect);
       performLookup(text, context);
-      sendResponse(true);
+      sendResponse({ handled: true });
     };
 
+    document.addEventListener('contextmenu', handleContextMenu, true);
     chrome.runtime.onMessage.addListener(handleMessage);
-    return () => chrome.runtime.onMessage.removeListener(handleMessage);
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu, true);
+      chrome.runtime.onMessage.removeListener(handleMessage);
+    };
   }, []);
 
   // Main listener for normal text selection

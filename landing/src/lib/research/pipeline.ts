@@ -5,6 +5,7 @@ import type { FetchPage } from "./extractor.ts";
 import type { Llm } from "./llm.ts";
 import { cleanText, keyTerms, selectPassages } from "./passages.ts";
 import { fallbackPlan, planResearch } from "./planner.ts";
+import { MIN_FULL_TEXT, readPages } from "./read-pages.ts";
 import type { SearchProvider } from "./search-provider.ts";
 import { domainOf } from "./search-utils.ts";
 import { classifySource, rankSources } from "./source-ranker.ts";
@@ -15,6 +16,8 @@ export interface ResearchDeps {
   search: SearchProvider;
   llm: Llm;
   fetchPage: FetchPage;
+  /** Reads pages that fetchPage could not. Optional: without it their previews are used. */
+  fetchBlockedPage?: FetchPage;
   plannerModel: string;
   reportModel: string;
   /** The AI account's tokens-per-minute limit. One request must fit inside it. */
@@ -29,7 +32,6 @@ const MODES: Record<ResearchMode, { resultsPerQuery: number; sources: number; re
 };
 // Conservative: English averages about 4, other scripts fewer
 const CHARS_PER_TOKEN = 3.3;
-const MIN_FULL_TEXT = 200;
 const MIN_CHARS_PER_SOURCE = 1100;
 
 export async function runResearch(
@@ -94,16 +96,13 @@ export async function runResearch(
   const terms = keyTerms(query, plan.subject, plan.queries.join(" "), context?.selectedText.slice(0, 300) || "");
   const ranking = { timeSensitive: plan.timeSensitive };
   const shortlist = rankSources(unique, terms, { ...ranking, limit: Math.ceil(settings.sources * 1.6) });
-  await Promise.all(
-    shortlist.filter((c) => c.content.length < MIN_FULL_TEXT).map(async (c) => {
-      const page = await deps.fetchPage(c.url, signal);
-      if (!page) return;
-      c.content = page.text;
-      c.publisher = page.publisher || c.publisher;
-      c.publishedDate = page.publishedDate || c.publishedDate;
-    })
-  );
-  signal.throwIfAborted();
+  await readPages(shortlist, {
+    fetchPage: deps.fetchPage,
+    // Quick mode favours speed
+    fetchBlockedPage: mode === "quick" ? undefined : deps.fetchBlockedPage,
+    enough: settings.sources - (currentPage ? 1 : 0),
+    signal,
+  });
 
   // The report request has to fit inside the AI account's per-minute limit
   const reportTokens = Math.min(settings.reportTokens, Math.floor(deps.tokensPerMinute * 0.45));

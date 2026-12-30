@@ -542,28 +542,49 @@ function getDocumentHint(title: string | undefined, pageUrl: string | undefined)
   return name ? `From a document titled: ${name}` : '';
 }
 
+// Close to the in-page card; explain.tsx then fits the window to its content
+const RESULT_WINDOW = { width: 306, height: 240 };
+const RESULT_MAX_HEIGHT = 340; // roughly the tallest result, to keep it inside the browser window
+
+// Just below the cursor when it's known, otherwise over the middle of the browser window
+async function getResultPosition(cursor: { x: number; y: number } | null) {
+  const { left, top, width, height } = await chrome.windows.getLastFocused();
+  if (left === undefined || top === undefined || !width || !height) return {};
+  const x = cursor ? cursor.x : left + (width - RESULT_WINDOW.width) / 2;
+  const y = cursor ? cursor.y + 12 : top + (height - RESULT_MAX_HEIGHT) / 2;
+  return {
+    left: Math.round(Math.max(left, Math.min(x, left + width - RESULT_WINDOW.width))),
+    top: Math.round(Math.max(top, Math.min(y, top + height - RESULT_MAX_HEIGHT))),
+  };
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const text = (info.selectionText || '').trim();
   if (info.menuItemId !== MENU_ID || !text) return;
 
+  let cursor: { x: number; y: number } | null = null;
+
   // Prefer the in-page card. The content script only runs in the top frame.
   if (tab?.id !== undefined && tab.id >= 0 && !info.frameId) {
-    const handled = await chrome.tabs
+    const reply = await chrome.tabs
       .sendMessage(tab.id, { type: 'EXPLAIN_SELECTION' }, { frameId: 0 })
-      .catch(() => false);
-    if (handled) return;
+      .catch(() => null);
+    if (reply?.handled) return;
+    cursor = reply?.cursor ?? null;
   }
 
   // Pass the text through session storage to keep it out of the URL and browser history
   const id = crypto.randomUUID();
   const context = getDocumentHint(tab?.title, info.pageUrl);
   await chrome.storage.session.set({ [`lookup:${id}`]: { text, context } });
-  await chrome.windows.create({
+  const options: chrome.windows.CreateData = {
     url: chrome.runtime.getURL(`explain.html?id=${id}`),
     type: 'popup',
-    width: 380,
-    height: 360,
-  });
+    ...RESULT_WINDOW,
+  };
+  const position = await getResultPosition(cursor).catch(() => ({}));
+  // Chrome rejects positions that are mostly off-screen, so let it choose one instead
+  await chrome.windows.create({ ...options, ...position }).catch(() => chrome.windows.create(options));
 });
 
 // Listen to message from content script
