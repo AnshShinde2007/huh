@@ -23,6 +23,7 @@ next-env.d.ts
 
 # Packaged extensions
 *.zip
+!landing/public/downloads/huh-chrome.zip
 *.xpi
 *.crx
 web-ext-artifacts/

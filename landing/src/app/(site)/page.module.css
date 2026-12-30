@@ -61,14 +61,86 @@
 }
 
 .section {
-  margin-top: 88px;
-  scroll-margin-top: 24px;
+  margin-top: 40px;
 }
 
-.section h2 {
-  margin: 0 0 20px;
-  font-size: 28px;
+.section > :first-child {
+  margin-top: 0;
+}
+
+.page .pageHeader {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.pageHeader h1 {
+  margin: 0;
+  font-size: 24px;
   line-height: 1.2;
+}
+
+.back {
+  display: flex;
+  padding: 10px 4px;
+  color: var(--text-main);
+}
+
+.section .center {
+  text-align: center;
+}
+
+.downloads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  text-align: center;
+}
+
+.downloads h3 {
+  margin: 0 0 12px;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.video {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 2px solid var(--text-main);
+  border-radius: 24px;
+  color: var(--text-muted);
+}
+
+.video + p,
+.video + ol,
+.steps + p {
+  margin-top: 24px;
+}
+
+.more {
+  margin-top: 88px;
+}
+
+.section h2,
+.more h2 {
+  margin: 56px 0 20px;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.section p + ul,
+.more p + dl {
+  margin-top: 16px;
+}
+
+.main .cta {
+  display: inline-block;
+  width: auto;
+  margin-top: 24px;
 }
 
 .section p + p {
@@ -111,10 +183,14 @@
     padding: 0 12px;
     font-size: 17px;
   }
+
+  .downloads {
+    gap: 12px;
+  }
 }
 
 /* Too narrow for one row: the links drop below the logo and login button */
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .nav {
     order: 1;
     width: 100%;

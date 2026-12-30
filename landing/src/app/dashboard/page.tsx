@@ -25,6 +25,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { auth, db, googleProvider, githubProvider } from "@/lib/firebase";
+import { setSignedInHint } from "@/lib/signedInHint";
 
 interface HistoryItem {
   id: string;
@@ -69,6 +70,7 @@ export default function DashboardPage() {
     const unsubAuth = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
+      setSignedInHint(Boolean(u));
       unsubUser?.();
       unsubHistory?.();
 
