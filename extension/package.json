@@ -15,7 +15,8 @@
   "dependencies": {
     "firebase": "^11.0.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.7.1",

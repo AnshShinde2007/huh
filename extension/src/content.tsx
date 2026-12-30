@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef } from 'react';
 import cssStyles from './content.css?inline';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
-import { isPerson, requestExplanation, type ExplanationResponse } from './explanation';
+import { getCardWidth, isCompany, isPerson, requestExplanation, type ExplanationResponse } from './explanation';
 
 type UIState = 'IDLE' | 'TRIGGER_SHOWING' | 'LOADING' | 'EXPLAINED' | 'ERROR';
 
@@ -418,20 +418,21 @@ function FloatingManager() {
   };
 
   const getCardPositionCoords = () => {
+    const cardWidth = getCardWidth(explanation);
     let cardX = selectionRect.left;
     let cardY = selectionRect.bottom + 8; // 8px gap below selection
     
     // Check right screen boundary
-    if (cardX + 290 > window.innerWidth - 16) {
-      cardX = Math.max(16, window.innerWidth - 290 - 16);
+    if (cardX + cardWidth > window.innerWidth - 16) {
+      cardX = Math.max(16, window.innerWidth - cardWidth - 16);
     }
     // Check left screen boundary
     if (cardX < 16) {
       cardX = 16;
     }
     
-    // Check bottom screen boundary (estimated card height; the photo makes it taller)
-    const estimatedCardHeight = isPerson(explanation) ? 240 : 180;
+    // Check bottom screen boundary (estimated card height; photos and graphs make it taller)
+    const estimatedCardHeight = isCompany(explanation) ? 270 : isPerson(explanation) ? 240 : 180;
     if (selectionRect.bottom + 8 + estimatedCardHeight > window.innerHeight) {
       cardY = selectionRect.top - estimatedCardHeight - 8;
     }
@@ -543,7 +544,7 @@ function FloatingManager() {
     let newLeft = dragStartRef.current.cardLeft + deltaX;
     let newTop = dragStartRef.current.cardTop + deltaY;
 
-    const cardWidth = 290;
+    const cardWidth = getCardWidth(explanation);
     newLeft = Math.max(8, Math.min(window.innerWidth - cardWidth - 8, newLeft));
     newTop = Math.max(8, Math.min(window.innerHeight - 40, newTop));
 
@@ -570,7 +571,7 @@ function FloatingManager() {
 
       {(uiState === 'LOADING' || uiState === 'EXPLAINED' || uiState === 'ERROR') && (
         <div 
-          className={`huh-card ${isDragging ? 'huh-dragging' : ''}`} 
+          className={`huh-card ${isCompany(explanation) ? 'huh-card-wide' : ''} ${isDragging ? 'huh-dragging' : ''}`} 
           style={getCurrentCardStyle()}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

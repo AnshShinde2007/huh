@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 // src/background.ts
+import { lookupCompany } from './company';
 import { API_BASE_URL } from './config';
 import { lookupPerson } from './wiki';
 
@@ -631,6 +632,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
   if (request.type === 'LOOKUP_PERSON') {
     lookupPerson(request.payload)
+      .then((data) => sendResponse({ success: true, data }))
+      .catch((error) => sendResponse({ success: false, error: error.message }));
+    return true;
+  }
+
+  if (request.type === 'LOOKUP_COMPANY') {
+    lookupCompany(request.payload)
       .then((data) => sendResponse({ success: true, data }))
       .catch((error) => sendResponse({ success: false, error: error.message }));
     return true;

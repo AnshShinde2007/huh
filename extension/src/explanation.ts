@@ -11,6 +11,10 @@ export interface ExplanationResponse {
 }
 
 export const isPerson = (e: ExplanationResponse | null) => e?.type?.toLowerCase() === 'person';
+export const isCompany = (e: ExplanationResponse | null) => e?.type?.toLowerCase() === 'company';
+
+// Companies need room for a price and graph. Matches .huh-card and .huh-card-wide in content.css.
+export const getCardWidth = (e: ExplanationResponse | null) => (isCompany(e) ? 360 : 290);
 
 // Returns the selection as a single speakable word, or '' for phrases, code, URLs, etc.
 export const toSpokenWord = (text: string) => {

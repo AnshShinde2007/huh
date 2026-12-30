@@ -1,18 +1,31 @@
 // src/wiki.ts
-// Finds the Wikipedia article (and photo) for a person the AI has identified.
+// Finds the Wikipedia article for something the AI has identified, and the photo for a person.
 
 export interface PersonInfo {
   wikiUrl: string;
   photo: string | null; // data: URL, so the host page never sees the request
 }
 
-interface PersonQuery {
+export interface ArticleQuery {
   title: string;
   subtitle?: string;
   description?: string;
 }
 
-interface WikiPage {
+/** A Wikidata item's statements by property, e.g. P31 for "instance of". */
+export type Claims = Record<string, Claim[]>;
+
+export interface Claim {
+  rank: string;
+  mainsnak?: Snak;
+  qualifiers?: Record<string, Snak[]>;
+}
+
+interface Snak {
+  datavalue?: { value: unknown };
+}
+
+export interface WikiPage {
   title: string;
   index?: number;
   missing?: boolean;
@@ -29,10 +42,10 @@ const STOP_WORDS = new Set([
   'american', 'british', 'indian', 'former', 'famous', 'local', 'also', 'served', 'one', 'its', 'into', 'about', 'where', 'been', 'text', 'mentioned',
 ]);
 
-const words = (text: string): string[] =>
+export const words = (text: string): string[] =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 
-async function getJson(host: string, params: Record<string, string>): Promise<any> {
+export async function getJson(host: string, params: Record<string, string>): Promise<any> {
   const query = new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params });
   const url = `https://${host}/w/api.php?${query}`;
   let res = await fetch(url);
@@ -65,16 +78,19 @@ async function fetchPages(params: Record<string, string>): Promise<WikiPage[]> {
   return data.query?.pages || [];
 }
 
-async function isHuman(itemId: string): Promise<boolean> {
+async function fetchClaims(itemId: string, property?: string): Promise<Claims> {
   const data = await getJson('www.wikidata.org', {
     action: 'wbgetclaims',
     entity: itemId,
-    property: 'P31',
+    ...(property ? { property } : {}),
   });
-  return (data.claims?.P31 || []).some((c: any) => c.mainsnak?.datavalue?.value?.id === 'Q5');
+  return data.claims || {};
 }
 
-async function fetchImage(url: string): Promise<string | null> {
+const isHuman = (claims: Claims) =>
+  (claims.P31 || []).some((c) => (c.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id === 'Q5');
+
+export async function fetchImage(url: string): Promise<string | null> {
   const res = await fetch(url);
   const mime = res.headers.get('content-type') || '';
   if (!res.ok || !mime.startsWith('image/')) return null;
@@ -86,8 +102,15 @@ async function fetchImage(url: string): Promise<string | null> {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
-/** Returns null unless an article matches both the name and the explanation. */
-export async function lookupPerson({ title, subtitle = '', description = '' }: PersonQuery): Promise<PersonInfo | null> {
+/**
+ * Returns the best article that matches both the name and the explanation, and whose Wikidata
+ * item is accepted. Name one property if that is all the check needs, as items can be large.
+ */
+export async function findArticle(
+  { title, subtitle = '', description = '' }: ArticleQuery,
+  accept: (claims: Claims) => boolean,
+  property?: string
+): Promise<{ page: WikiPage; claims: Claims } | null> {
   const name = title.replace(/\s*\(.*?\)\s*/g, ' ').trim();
   const nameWords = words(name);
   if (nameWords.length === 0) return null;
@@ -135,11 +158,16 @@ export async function lookupPerson({ title, subtitle = '', description = '' }: P
   }
 
   for (const { page } of candidates) {
-    if (!(await isHuman(page.pageprops!.wikibase_item!))) continue;
-    const photo = page.thumbnail
-      ? await fetchImage(page.thumbnail.source).catch(() => null)
-      : null;
-    return { wikiUrl: page.fullurl, photo };
+    const claims = await fetchClaims(page.pageprops!.wikibase_item!, property);
+    if (accept(claims)) return { page, claims };
   }
   return null;
+}
+
+export async function lookupPerson(query: ArticleQuery): Promise<PersonInfo | null> {
+  const found = await findArticle(query, isHuman, 'P31');
+  if (!found) return null;
+  const { page } = found;
+  const photo = page.thumbnail ? await fetchImage(page.thumbnail.source).catch(() => null) : null;
+  return { wikiUrl: page.fullurl, photo };
 }

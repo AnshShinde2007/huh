@@ -3,7 +3,7 @@
 import { createRoot } from 'react-dom/client';
 import './content.css';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
-import { requestExplanation, type ExplanationResponse } from './explanation';
+import { getCardWidth, isCompany, requestExplanation, type ExplanationResponse } from './explanation';
 
 const container = document.getElementById('root')!;
 const root = createRoot(container);
@@ -32,6 +32,19 @@ async function fitWindow() {
 }
 new ResizeObserver(fitWindow).observe(container);
 
+// Companies need a wider window. Moves it left if it would go off the screen.
+async function widenWindow(width: number) {
+  const { id, left } = await chrome.windows.getCurrent();
+  if (id === undefined) return;
+  const wanted = width + window.outerWidth - window.innerWidth;
+  const { availLeft = 0 } = screen as Screen & { availLeft?: number };
+  const furthest = availLeft + screen.availWidth - wanted;
+  await chrome.windows.update(id, {
+    width: wanted,
+    ...(left !== undefined && left > furthest ? { left: Math.max(availLeft, furthest) } : {}),
+  });
+}
+
 const render = (view: React.ReactNode) => root.render(<div className="huh-card">{view}</div>);
 
 async function lookup() {
@@ -49,6 +62,7 @@ async function lookup() {
     render(<ErrorView message={err instanceof Error ? err.message : 'Lookup failed.'} onRetry={lookup} />);
     return;
   }
+  if (isCompany(result.data)) await widenWindow(getCardWidth(result.data)).catch(() => {});
   render(<ExplanationView explanation={result.data} text={text} context={context} cached={result.cached} />);
 }
 

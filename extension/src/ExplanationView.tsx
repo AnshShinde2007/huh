@@ -1,7 +1,9 @@
 /// <reference types="chrome" />
 // Card contents shared by the in-page card (content.tsx) and the result window (explain.tsx)
-import { useEffect, useState } from 'react';
-import { isPerson, speak, toSpokenWord, type ExplanationResponse } from './explanation';
+import { useEffect, useId, useState } from 'react';
+import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts';
+import type { CompanyInfo, StockInfo } from './company';
+import { isCompany, isPerson, speak, toSpokenWord, type ExplanationResponse } from './explanation';
 import type { PersonInfo } from './wiki';
 
 export function LoadingView() {
@@ -28,6 +30,51 @@ export function ErrorView({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
+// Decorative background for the header. StockPrice says the same thing in text.
+function StockChart({ stock }: { stock: StockInfo }) {
+  const gradientId = useId();
+  return (
+    <div className={`huh-stock-chart ${trendClass(stock)}`} aria-hidden="true">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={stock.points.map((price) => ({ price }))} margin={{ top: 12, right: 0, bottom: 2, left: 0 }} accessibilityLayer={false}>
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <YAxis hide domain={['dataMin', 'dataMax']} />
+          <Area
+            type="monotone"
+            dataKey="price"
+            stroke="currentColor"
+            strokeWidth={2}
+            fill={`url(#${gradientId})`}
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+const trendClass = (stock: StockInfo) => (stock.changePercent >= 0 ? 'huh-stock-up' : 'huh-stock-down');
+
+function StockPrice({ stock }: { stock: StockInfo }) {
+  const { symbol, price, changePercent, url } = stock;
+  return (
+    <a className="huh-stock-price" href={url} target="_blank" rel="noopener noreferrer" draggable={false} title={`${symbol} on Yahoo Finance`}>
+      {price}
+      <span className="huh-stock-caption">
+        {symbol} &middot; 1M{' '}
+        <span className={trendClass(stock)}>
+          {changePercent >= 0 ? '+' : '−'}{Math.abs(changePercent).toFixed(1)}%
+        </span>
+      </span>
+    </a>
+  );
+}
+
 interface ExplanationViewProps {
   explanation: ExplanationResponse;
   text: string;
@@ -38,8 +85,10 @@ interface ExplanationViewProps {
 export function ExplanationView({ explanation, text, context, cached }: ExplanationViewProps) {
   const [placeError, setPlaceError] = useState('');
   const [placeLoading, setPlaceLoading] = useState(false);
-  const [person, setPerson] = useState<PersonInfo | null>(null);
-  const [personLoading, setPersonLoading] = useState(isPerson(explanation));
+  const [details, setDetails] = useState<PersonInfo | CompanyInfo | null>(null);
+  const hasDetails = isPerson(explanation) || isCompany(explanation);
+  const [detailsLoading, setDetailsLoading] = useState(hasDetails);
+  const stock = details && 'stock' in details ? details.stock : null;
   const spokenWord = toSpokenWord(text);
 
   const lookupPlace = () => {
@@ -55,17 +104,18 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
     });
   };
 
-  // People get a photo and wiki link, loaded after the text so it isn't held up
+  // People and companies get a photo and wiki link, and listed companies a share price,
+  // loaded after the text so it isn't held up
   useEffect(() => {
-    if (!isPerson(explanation)) return;
+    if (!isPerson(explanation) && !isCompany(explanation)) return;
 
     let stale = false;
     const { title, subtitle, description } = explanation;
     const load = async () => {
-      let info: PersonInfo | null = null;
+      let info: PersonInfo | CompanyInfo | null = null;
       try {
         const response = await chrome.runtime.sendMessage({
-          type: 'LOOKUP_PERSON',
+          type: isPerson(explanation) ? 'LOOKUP_PERSON' : 'LOOKUP_COMPANY',
           payload: { title, subtitle, description },
         });
         if (response?.success) info = response.data;
@@ -73,8 +123,8 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
         // Show the card without a photo or link
       }
       if (stale) return;
-      setPerson(info);
-      setPersonLoading(false);
+      setDetails(info);
+      setDetailsLoading(false);
     };
     load();
     return () => { stale = true; };
@@ -82,19 +132,23 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
 
   return (
     <>
-      <div className={`huh-header ${personLoading || person?.photo ? 'huh-header-person' : ''}`}>
-        {personLoading && <div className="huh-photo huh-shimmer"></div>}
-        {person?.photo && (
+      <div className={`huh-header ${detailsLoading || details?.photo ? 'huh-header-photo' : ''} ${stock ? 'huh-header-stock' : ''}`}>
+        {detailsLoading && <div className="huh-photo huh-shimmer"></div>}
+        {details?.photo && (
           <img
-            className="huh-photo"
-            src={person.photo}
+            className={`huh-photo ${isCompany(explanation) ? 'huh-logo' : ''}`}
+            src={details.photo}
             alt={explanation.title}
             draggable={false}
-            onError={() => setPerson({ ...person, photo: null })}
+            onError={() => setDetails({ ...details, photo: null })}
           />
         )}
-        <div className="huh-heading">
-          <div className="huh-title">{explanation.title}</div>
+        <div className={`huh-heading ${stock ? 'huh-heading-stock' : ''}`}>
+          {stock && <StockChart stock={stock} />}
+          <div className="huh-title-row">
+            <div className="huh-title">{explanation.title}</div>
+            {stock && <StockPrice stock={stock} />}
+          </div>
           {spokenWord && (
             <div className="huh-pronunciation">
               {/* Name the word when the title is something longer, e.g. a full name */}
@@ -118,7 +172,7 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
             </div>
           )}
           <div className="huh-meta">
-            {isPerson(explanation) && explanation.subtitle ? (
+            {hasDetails && explanation.subtitle ? (
               <span className="huh-subtitle">{explanation.subtitle}</span>
             ) : (
               <>
@@ -128,8 +182,8 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
                 )}
               </>
             )}
-            {person && (
-              <a className="huh-wiki-link" href={person.wikiUrl} target="_blank" rel="noopener noreferrer">
+            {details && (
+              <a className="huh-wiki-link" href={details.wikiUrl} target="_blank" rel="noopener noreferrer">
                 wiki
               </a>
             )}

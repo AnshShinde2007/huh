@@ -90,6 +90,11 @@
   box-sizing: border-box;
 }
 
+/* Same width as getCardWidth in explanation.ts */
+.huh-card.huh-card-wide {
+  width: 360px;
+}
+
 /* Close button */
 .huh-close-btn {
   position: absolute;
@@ -125,17 +130,17 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
   min-width: 0;
 }
 
-/* Person layout: photo on the left, name and tags beside it */
-.huh-header-person .huh-heading {
-  flex: 1;
+/* Person and company layout: photo on the left, name and tags beside it */
+.huh-header-photo .huh-heading {
   justify-content: center;
   gap: 6px;
 }
 
-.huh-header-person .huh-meta {
+.huh-header-photo .huh-meta {
   flex-wrap: wrap;
 }
 
@@ -147,6 +152,88 @@
   border: 1px solid var(--huh-border);
   object-fit: cover;
   object-position: center 20%; /* portraits: keep the face in frame */
+}
+
+/* Logos are often dark on transparent, and must not be cropped */
+.huh-logo {
+  padding: 8px;
+  background: #ffffff;
+  object-fit: contain;
+  object-position: center;
+}
+
+.huh-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The close button sits in the corner, so the price can line up with the card's right edge */
+.huh-card-wide .huh-close-btn {
+  z-index: 1; /* stays clickable above the header */
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+}
+
+.huh-header-stock {
+  position: relative; /* holds the graph */
+  isolation: isolate;
+  padding-right: 0;
+}
+
+.huh-heading-stock {
+  min-height: 88px;
+  padding-top: 8px; /* clears the close button */
+}
+
+.huh-header-photo .huh-heading-stock {
+  justify-content: space-between;
+}
+
+/* The graph is the header's background: out to the card's edges, down to the divider */
+.huh-stock-chart {
+  position: absolute;
+  inset: -16px -16px -12px; /* card padding; gap and margin above the divider */
+  z-index: -1;
+  overflow: hidden;
+  border-radius: calc(var(--huh-radius-md) - 1px) calc(var(--huh-radius-md) - 1px) 0 0; /* inside the card's border */
+  opacity: 0.3; /* keeps the text readable */
+  pointer-events: none;
+}
+
+.huh-stock-up {
+  color: #34d399;
+}
+
+.huh-stock-down {
+  color: #f87171;
+}
+
+.huh-stock-price {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+  text-decoration: none;
+  color: var(--huh-text-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.huh-stock-caption {
+  display: block;
+  font-size: 10px;
+  color: var(--huh-text-desc);
+}
+
+.huh-heading-stock .huh-subtitle {
+  color: var(--huh-text-desc);
+}
+
+.huh-heading-stock .huh-wiki-link {
+  margin-left: auto;
 }
 
 .huh-wiki-link {
@@ -361,4 +448,12 @@
 
 .huh-window .huh-header {
   padding-right: 0; /* no close button here */
+}
+
+.huh-window .huh-heading-stock {
+  padding-top: 0;
+}
+
+.huh-window .huh-stock-chart {
+  border-radius: 0;
 }

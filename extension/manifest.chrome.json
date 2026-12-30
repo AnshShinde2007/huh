@@ -38,6 +38,7 @@
     "https://api.groq.com/*",
     "https://api.deepseek.com/*",
     "https://nominatim.openstreetmap.org/*",
+    "https://query1.finance.yahoo.com/*",
     "https://huh-orcin.vercel.app/*",
     "http://localhost:3000/*"
   ],
