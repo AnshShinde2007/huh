@@ -113,10 +113,10 @@ test("citations must exist and quotes must be real", () => {
 });
 
 test("the search provider follows the environment", () => {
-  assert.equal(createSearchProvider({ TAVILY_API_KEY: "a", SERPER_API_KEY: "b" }).name, "tavily");
-  assert.equal(createSearchProvider({ SERPER_API_KEY: "b" }).name, "serper");
-  assert.equal(createSearchProvider({ RESEARCH_SEARCH_PROVIDER: "serper", TAVILY_API_KEY: "a", SERPER_API_KEY: "b" }).name, "serper");
-  assert.throws(() => createSearchProvider({}), /TAVILY_API_KEY/);
+  assert.equal(createSearchProvider({ TAVILY_API_KEY: "a", SERPER_API_KEY: "b" }).name, "serper");
+  assert.equal(createSearchProvider({ TAVILY_API_KEY: "a" }).name, "tavily");
+  assert.equal(createSearchProvider({ RESEARCH_SEARCH_PROVIDER: "tavily", TAVILY_API_KEY: "a", SERPER_API_KEY: "b" }).name, "tavily");
+  assert.throws(() => createSearchProvider({}), /SERPER_API_KEY/);
   assert.throws(() => createSearchProvider({ RESEARCH_SEARCH_PROVIDER: "serper", TAVILY_API_KEY: "a" }), /SERPER_API_KEY/);
 });
 

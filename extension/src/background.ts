@@ -140,6 +140,8 @@ async function callAIProvider(
     apiKey = apiKeysMap['chatgpt'] || settings.apiKey || '';
   } else if (provider === 'gemini') {
     apiKey = apiKeysMap['gemini'] || settings.apiKey || '';
+  } else if (provider === 'deepseek') {
+    apiKey = apiKeysMap['deepseek'] || settings.apiKey || '';
   } else {
     apiKey = settings.apiKey || '';
   }
@@ -331,6 +333,38 @@ Respond in a structured format with the following fields:
     }
 
     return toolUseBlock.input;
+
+  } else if (provider === 'deepseek') {
+    const res = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: model || 'deepseek-flash',
+        messages: [
+          { role: 'user', content: prompt + '\nRespond ONLY with a valid JSON object with these keys, for example: {"title": "Kubernetes", "type": "Technology", "subtitle": "Container orchestration", "description": "...", "isAplace": false, "pronunciation": "ˌkuːbərˈnɛtiːz"}' }
+        ],
+        response_format: { type: 'json_object' },
+        // Thinking is on by default and slows down short lookups
+        thinking: { type: 'disabled' }
+      })
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`DeepSeek API Error (${res.status}): ${errText || res.statusText}`);
+    }
+
+    const data = await res.json();
+    // DeepSeek returns only spaces when the model's output wasn't JSON
+    const content = data.choices?.[0]?.message?.content?.trim();
+    if (!content) {
+      throw new Error('DeepSeek returned an empty response. Please try again.');
+    }
+
+    return JSON.parse(content);
 
   } else if (provider === 'groq' || apiKey.startsWith('gsk_')) {
     const selectedModel = model || 'openai/gpt-oss-120b';

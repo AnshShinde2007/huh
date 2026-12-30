@@ -5,7 +5,7 @@ import { API_BASE_URL, LANDING_URL } from './config';
 
 // ── Provider config ──────────────────────────────────────────────────────────
 
-type ProviderId = 'claude' | 'chatgpt' | 'grok' | 'groq' | 'openrouter' | 'gemini';
+type ProviderId = 'claude' | 'chatgpt' | 'grok' | 'groq' | 'openrouter' | 'gemini' | 'deepseek';
 
 const PROVIDERS: { id: ProviderId; label: string; placeholder: string }[] = [
   { id: 'claude',      label: 'Claude',      placeholder: 'sk-ant-…' },
@@ -14,6 +14,7 @@ const PROVIDERS: { id: ProviderId; label: string; placeholder: string }[] = [
   { id: 'groq',        label: 'Groq',        placeholder: 'gsk_…' },
   { id: 'openrouter',  label: 'OpenRouter',  placeholder: 'sk-or-…' },
   { id: 'gemini',      label: 'Gemini',      placeholder: 'AIzaSy…' },
+  { id: 'deepseek',    label: 'DeepSeek',    placeholder: 'sk-…' },
 ];
 
 // Maps our provider id → background.ts provider id + sensible default model
@@ -24,6 +25,7 @@ const PROVIDER_BRIDGE: Record<ProviderId, { bgId: string; model: string }> = {
   groq:       { bgId: 'groq',        model: 'openai/gpt-oss-120b' },
   openrouter: { bgId: 'openrouter',  model: 'google/gemini-3.5-flash-lite' },
   gemini:     { bgId: 'gemini',      model: 'gemini-3.8-flash' },
+  deepseek:   { bgId: 'deepseek',    model: 'deepseek-flash' },
 };
 
 // ── Main Popup ───────────────────────────────────────────────────────────────

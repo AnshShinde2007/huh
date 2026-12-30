@@ -11,7 +11,7 @@ When reading articles, documentation, or web apps, encountering unfamiliar acron
 - **Zero-tab-switching lookups:** Explains selected text using the surrounding paragraph/element context so ambiguous terms (e.g., "Apple", "Inference", "React") are interpreted accurately.
 - **Two ways to power AI lookups:**
   1. **Cloud Credits (Managed):** Sign in on the `landing` web app, get a personal `huh_` link token (initialized with 25 credits), and use server-side Groq (`openai/gpt-oss-120b`) with automatic lookup history saved to Firestore.
-  2. **BYOK (Bring Your Own Key):** Paste your own API key in the extension popup for **Claude** (Anthropic), **ChatGPT** (OpenAI), **Grok** (xAI / OpenRouter), **Groq**, **OpenRouter**, or **Gemini**—requests go directly from the extension background worker to the chosen provider.
+  2. **BYOK (Bring Your Own Key):** Paste your own API key in the extension popup for **Claude** (Anthropic), **ChatGPT** (OpenAI), **Grok** (xAI / OpenRouter), **Groq**, **OpenRouter**, **Gemini**, or **DeepSeek**—requests go directly from the extension background worker to the chosen provider.
 - **Cross-browser support:** Manifest V3 builds for both Chrome (`dist-chrome` / `dist`) and Firefox (`dist-firefox`).
 
 ---
@@ -40,7 +40,7 @@ The repository (`e:\huh`) is structured into three parts:
 - **Background service worker (`src/background.ts`):**
   - **Local cache:** Stores up to 100 entries in `chrome.storage.local` (`lookupCache`) using normalized selection + **Jaccard word similarity** ($\ge 0.3$ threshold) on surrounding context.
   - **Dual routing:** Routes `EXPLAIN_TEXT` to either `API_BASE_URL/api/explain` (when `huhToken` is connected and `useCloudCredits !== false`) or directly to the configured BYOK provider.
-  - **BYOK multi-provider structured output:** Enforces JSON/tool schemas across Gemini, OpenAI, Anthropic (`tool_use`), Groq, OpenRouter, and direct xAI (`xai-` key detection).
+  - **BYOK multi-provider structured output:** Enforces JSON/tool schemas across Gemini, OpenAI, Anthropic (`tool_use`), Groq, OpenRouter, DeepSeek, and direct xAI (`xai-` key detection).
   - **BYOK history sync:** If a `huhToken` is also linked while using BYOK, saves the lookup to `/api/history`.
   - **Person lookup (`LOOKUP_PERSON`, `src/wiki.ts`):** Finds the person on English Wikipedia (no API key needed). To avoid showing a namesake, the article must match the name, share at least two distinctive words with the AI explanation, and be marked as a human on Wikidata. The photo is fetched in the background worker and passed to the card as a `data:` URL.
 - **Extension popup (`src/popup.tsx`):**

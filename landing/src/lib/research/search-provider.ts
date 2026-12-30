@@ -14,9 +14,9 @@ export interface SearchProvider {
   search(query: string, options: SearchOptions): Promise<Candidate[]>;
 }
 
-/** Picks the provider named in RESEARCH_SEARCH_PROVIDER, or whichever has a key. */
+/** Picks the provider named in RESEARCH_SEARCH_PROVIDER, or whichever has a key (Serper first). */
 export function createSearchProvider(env: Record<string, string | undefined>): SearchProvider {
-  const name = (env.RESEARCH_SEARCH_PROVIDER || (env.TAVILY_API_KEY || !env.SERPER_API_KEY ? "tavily" : "serper"))
+  const name = (env.RESEARCH_SEARCH_PROVIDER || (env.SERPER_API_KEY || !env.TAVILY_API_KEY ? "serper" : "tavily"))
     .trim()
     .toLowerCase();
 

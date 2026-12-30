@@ -22,7 +22,7 @@
 - **Alt+Click** — click any word while holding `Alt` to look it up without selecting
 - **Right-click → Explain with Huh?** — works on selected text, including in PDFs, where the result opens in a small window
 - **Context-aware** — extracts up to 500 characters of surrounding text from the page to disambiguate the selection before sending to AI
-- **Multi-provider** — works with Gemini, Claude, OpenAI, Groq, OpenRouter, and xAI Grok
+- **Multi-provider** — works with Gemini, Claude, OpenAI, Groq, OpenRouter, DeepSeek, and xAI Grok
 - **Smart caching** — identical lookups return instantly from local cache (up to 100 entries, Jaccard-similarity matched)
 - **Place details** — look up a selected place through Google Places for its Maps link, wheelchair-accessible entrance, restaurant price level, and available high/low-rated reviews
 - **Shadow DOM isolation** — the extension UI never conflicts with the host page's styles
@@ -38,6 +38,7 @@
 | **OpenAI** | `gpt-4o-mini`, `gpt-4o` |
 | **Groq** | `openai/gpt-oss-120b`, `moonshotai/kimi-k2-instruct` |
 | **OpenRouter** | Any model available on openrouter.ai |
+| **DeepSeek** | `deepseek-flash` |
 | **xAI Grok** | `grok-4.5`, `grok-2` |
 
 ---
