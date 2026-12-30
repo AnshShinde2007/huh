@@ -13,8 +13,21 @@ export interface ExplanationResponse {
 export const isPerson = (e: ExplanationResponse | null) => e?.type?.toLowerCase() === 'person';
 export const isCompany = (e: ExplanationResponse | null) => e?.type?.toLowerCase() === 'company';
 
-// Companies need room for a price and graph. Matches .huh-card and .huh-card-wide in content.css.
-export const getCardWidth = (e: ExplanationResponse | null) => (isCompany(e) ? 360 : 290);
+// The AI has no category for stock indexes, but its wording gives them away
+const INDEX_SUBTITLE = /\bindex\b(?! (fund|etf))/i;
+const INDEX_DESCRIPTION = /\b(stock|share|equity|market|benchmark|volatility)\b[^.]{0,40}\bindex\b(?! (fund|etf))/i;
+const MARKET_WORDS = /\b(stocks?|shares?|equity|equities|markets?|exchange|volatility)\b/i;
+export const isStockIndex = (e: ExplanationResponse | null) => {
+  if (!e || isPerson(e)) return false;
+  if (INDEX_SUBTITLE.test(e.subtitle || '') && MARKET_WORDS.test(`${e.subtitle} ${e.description}`)) return true;
+  // Index providers mention indexes in their description too
+  return !isCompany(e) && INDEX_DESCRIPTION.test(e.description || '');
+};
+
+export const hasStockGraph = (e: ExplanationResponse | null) => isCompany(e) || isStockIndex(e);
+
+// These cards need room for a price and graph. Matches .huh-card and .huh-card-wide in content.css.
+export const getCardWidth = (e: ExplanationResponse | null) => (hasStockGraph(e) ? 360 : 290);
 
 // Returns the selection as a single speakable word, or '' for phrases, code, URLs, etc.
 export const toSpokenWord = (text: string) => {

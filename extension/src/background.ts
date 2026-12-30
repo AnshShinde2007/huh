@@ -1,6 +1,6 @@
 /// <reference types="chrome" />
 // src/background.ts
-import { lookupCompany } from './company';
+import { lookupCompany, lookupIndex } from './company';
 import { API_BASE_URL } from './config';
 import { lookupPerson } from './wiki';
 
@@ -637,8 +637,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true;
   }
 
-  if (request.type === 'LOOKUP_COMPANY') {
-    lookupCompany(request.payload)
+  if (request.type === 'LOOKUP_COMPANY' || request.type === 'LOOKUP_INDEX') {
+    const lookup = request.type === 'LOOKUP_INDEX' ? lookupIndex : lookupCompany;
+    lookup(request.payload)
       .then((data) => sendResponse({ success: true, data }))
       .catch((error) => sendResponse({ success: false, error: error.message }));
     return true;

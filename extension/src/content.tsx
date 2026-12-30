@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef } from 'react';
 import cssStyles from './content.css?inline';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
-import { getCardWidth, isCompany, isPerson, requestExplanation, type ExplanationResponse } from './explanation';
+import { getCardWidth, hasStockGraph, isPerson, requestExplanation, type ExplanationResponse } from './explanation';
 
 type UIState = 'IDLE' | 'TRIGGER_SHOWING' | 'LOADING' | 'EXPLAINED' | 'ERROR';
 
@@ -432,7 +432,7 @@ function FloatingManager() {
     }
     
     // Check bottom screen boundary (estimated card height; photos and graphs make it taller)
-    const estimatedCardHeight = isCompany(explanation) ? 270 : isPerson(explanation) ? 240 : 180;
+    const estimatedCardHeight = hasStockGraph(explanation) ? 270 : isPerson(explanation) ? 240 : 180;
     if (selectionRect.bottom + 8 + estimatedCardHeight > window.innerHeight) {
       cardY = selectionRect.top - estimatedCardHeight - 8;
     }
@@ -571,7 +571,7 @@ function FloatingManager() {
 
       {(uiState === 'LOADING' || uiState === 'EXPLAINED' || uiState === 'ERROR') && (
         <div 
-          className={`huh-card ${isCompany(explanation) ? 'huh-card-wide' : ''} ${isDragging ? 'huh-dragging' : ''}`} 
+          className={`huh-card ${hasStockGraph(explanation) ? 'huh-card-wide' : ''} ${isDragging ? 'huh-dragging' : ''}`} 
           style={getCurrentCardStyle()}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

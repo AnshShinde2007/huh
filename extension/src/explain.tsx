@@ -3,7 +3,7 @@
 import { createRoot } from 'react-dom/client';
 import './content.css';
 import { ErrorView, ExplanationView, LoadingView } from './ExplanationView';
-import { getCardWidth, isCompany, requestExplanation, type ExplanationResponse } from './explanation';
+import { getCardWidth, hasStockGraph, requestExplanation, type ExplanationResponse } from './explanation';
 
 const container = document.getElementById('root')!;
 const root = createRoot(container);
@@ -62,7 +62,7 @@ async function lookup() {
     render(<ErrorView message={err instanceof Error ? err.message : 'Lookup failed.'} onRetry={lookup} />);
     return;
   }
-  if (isCompany(result.data)) await widenWindow(getCardWidth(result.data)).catch(() => {});
+  if (hasStockGraph(result.data)) await widenWindow(getCardWidth(result.data)).catch(() => {});
   render(<ExplanationView explanation={result.data} text={text} context={context} cached={result.cached} />);
 }
 

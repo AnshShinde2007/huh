@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts';
 import type { CompanyInfo, StockInfo } from './company';
-import { isCompany, isPerson, speak, toSpokenWord, type ExplanationResponse } from './explanation';
+import { hasStockGraph, isCompany, isPerson, isStockIndex, speak, toSpokenWord, type ExplanationResponse } from './explanation';
 import type { PersonInfo } from './wiki';
 
 export function LoadingView() {
@@ -86,7 +86,8 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
   const [placeError, setPlaceError] = useState('');
   const [placeLoading, setPlaceLoading] = useState(false);
   const [details, setDetails] = useState<PersonInfo | CompanyInfo | null>(null);
-  const hasDetails = isPerson(explanation) || isCompany(explanation);
+  const isIndex = isStockIndex(explanation);
+  const hasDetails = isPerson(explanation) || hasStockGraph(explanation);
   const [detailsLoading, setDetailsLoading] = useState(hasDetails);
   const stock = details && 'stock' in details ? details.stock : null;
   const spokenWord = toSpokenWord(text);
@@ -104,10 +105,10 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
     });
   };
 
-  // People and companies get a photo and wiki link, and listed companies a share price,
+  // People and companies get a photo and wiki link, listed companies and indexes a price,
   // loaded after the text so it isn't held up
   useEffect(() => {
-    if (!isPerson(explanation) && !isCompany(explanation)) return;
+    if (!isPerson(explanation) && !hasStockGraph(explanation)) return;
 
     let stale = false;
     const { title, subtitle, description } = explanation;
@@ -115,7 +116,7 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
       let info: PersonInfo | CompanyInfo | null = null;
       try {
         const response = await chrome.runtime.sendMessage({
-          type: isPerson(explanation) ? 'LOOKUP_PERSON' : 'LOOKUP_COMPANY',
+          type: isPerson(explanation) ? 'LOOKUP_PERSON' : isStockIndex(explanation) ? 'LOOKUP_INDEX' : 'LOOKUP_COMPANY',
           payload: { title, subtitle, description },
         });
         if (response?.success) info = response.data;
@@ -132,8 +133,8 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
 
   return (
     <>
-      <div className={`huh-header ${detailsLoading || details?.photo ? 'huh-header-photo' : ''} ${stock ? 'huh-header-stock' : ''}`}>
-        {detailsLoading && <div className="huh-photo huh-shimmer"></div>}
+      <div className={`huh-header ${(detailsLoading && !isIndex) || details?.photo ? 'huh-header-photo' : ''} ${stock ? 'huh-header-stock' : ''}`}>
+        {detailsLoading && !isIndex && <div className="huh-photo huh-shimmer"></div>}
         {details?.photo && (
           <img
             className={`huh-photo ${isCompany(explanation) ? 'huh-logo' : ''}`}
@@ -182,7 +183,7 @@ export function ExplanationView({ explanation, text, context, cached }: Explanat
                 )}
               </>
             )}
-            {details && (
+            {details?.wikiUrl && (
               <a className="huh-wiki-link" href={details.wikiUrl} target="_blank" rel="noopener noreferrer">
                 wiki
               </a>

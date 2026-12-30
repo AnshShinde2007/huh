@@ -1,5 +1,5 @@
 // src/company.ts
-// Finds the logo, Wikipedia article and share price for a company the AI has identified.
+// Finds the Wikipedia article and price for a company or stock index the AI has identified.
 import { fetchImage, findArticle, getJson, words, type ArticleQuery, type Claim, type Claims } from './wiki';
 
 interface Quote {
@@ -11,14 +11,14 @@ interface Quote {
 
 export interface StockInfo {
   symbol: string;
-  price: string; // formatted with its currency
+  price: string; // formatted with its currency; indexes have none
   changePercent: number; // over the charted month
   points: number[];
   url: string;
 }
 
 export interface CompanyInfo {
-  wikiUrl: string;
+  wikiUrl: string | null;
   photo: string | null; // data: URL
   stock: StockInfo | null; // null for private companies
 }
@@ -97,8 +97,29 @@ function formatPrice(price: number, currency: string): string {
   }
 }
 
-async function fetchStock(name: string, claims: Claims): Promise<StockInfo | null> {
-  const symbol = await findSymbol(name, claims);
+const nameWords = (name: string) =>
+  words(name.replace(/\(.*?\)/g, ' ')).filter((w) => !['the', 'index', 'stock', 'market'].includes(w));
+
+async function findIndexSymbol(name: string): Promise<string | null> {
+  const wanted = nameWords(name);
+  // Yahoo's search depends on word order: Bank Nifty is listed as NIFTY BANK
+  return (await searchIndex(wanted)) || (wanted.length === 2 ? searchIndex([...wanted].reverse()) : null);
+}
+
+async function searchIndex(wanted: string[]): Promise<string | null> {
+  if (wanted.length === 0) return null;
+  const data = await getYahoo(`/v1/finance/search?quotesCount=10&newsCount=0&q=${encodeURIComponent(wanted.join(' '))}`);
+  const matches = ((data.quotes || []) as Quote[])
+    .filter((q) => q.quoteType === 'INDEX')
+    .map((q) => ({ symbol: q.symbol, found: nameWords(q.longname || q.shortname || '') }))
+    .filter(({ symbol, found }) =>
+      symbol.toUpperCase() === `^${wanted.join('').toUpperCase()}` || wanted.every((w) => found.includes(w)))
+    // Fewest extra words first, so variants like "Total Return" lose to the main index
+    .sort((a, b) => a.found.length - b.found.length);
+  return matches[0]?.symbol ?? null;
+}
+
+async function fetchStock(symbol: string | null): Promise<StockInfo | null> {
   if (!symbol) return null;
   const data = await getYahoo(`/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1d`);
   const result = data.chart?.result?.[0];
@@ -107,9 +128,12 @@ async function fetchStock(name: string, claims: Claims): Promise<StockInfo | nul
   const points: number[] = (result?.indicators?.quote?.[0]?.close || []).filter((p: unknown) => typeof p === 'number');
   if (typeof price !== 'number' || points.length < 2) return null;
   points[points.length - 1] = price;
+  const isIndex = result.meta.instrumentType === 'INDEX';
   return {
-    symbol,
-    price: formatPrice(price, result.meta.currency),
+    symbol: symbol.replace('^', ''),
+    price: isIndex
+      ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price)
+      : formatPrice(price, result.meta.currency),
     changePercent: (price / points[0] - 1) * 100,
     points,
     url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}`,
@@ -128,8 +152,19 @@ export async function lookupCompany(query: ArticleQuery): Promise<CompanyInfo | 
   // The card is still useful if either of these fails
   const [logo, stock] = await Promise.all([
     fetchLogo(claims).catch(() => null),
-    fetchStock(page.title, claims).catch(() => null),
+    findSymbol(page.title, claims).then(fetchStock).catch(() => null),
   ]);
   const photo = logo || (page.thumbnail ? await fetchImage(page.thumbnail.source).catch(() => null) : null);
   return { wikiUrl: page.fullurl, photo, stock };
+}
+
+/** The price comes from the index's own name, so it can appear without a matching article. */
+export async function lookupIndex(query: ArticleQuery): Promise<CompanyInfo | null> {
+  const article = findArticle(query, () => true, 'P31').catch(() => null);
+  const symbol =
+    (await findIndexSymbol(query.title).catch(() => null)) ||
+    // Wikipedia may use a more common name
+    (await article.then((found) => (found ? findIndexSymbol(found.page.title) : null)).catch(() => null));
+  const [found, stock] = await Promise.all([article, fetchStock(symbol).catch(() => null)]);
+  return found || stock ? { wikiUrl: found?.page.fullurl ?? null, photo: null, stock } : null;
 }
