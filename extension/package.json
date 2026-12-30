@@ -8,7 +8,7 @@
     "build": "npm run build:chrome && npm run build:firefox",
     "build:chrome": "tsc -b && vite build --config vite.config.chrome.ts ",
     "build:firefox": "tsc -b && vite build --config vite.config.firefox.ts && vite build --config vite.content.firefox.config.ts && node scripts/copy-firefox-manifest.js && npx web-ext run --source-dir dist-firefox",
-    "release:chrome": "npm run build:chrome && node scripts/package-chrome.js",
+    "package:chrome": "npm run build:chrome && node scripts/package-chrome.js",
     "watch:chrome": "vite build --config vite.config.chrome.ts --watch",
     "lint": "eslint .",
     "preview": "vite preview"

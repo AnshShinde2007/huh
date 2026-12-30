@@ -4,6 +4,8 @@ import { Video } from "../Video";
 import styles from "../page.module.css";
 
 const FIREFOX_URL = "https://addons.mozilla.org/firefox/addon/huh/";
+// GitHub redirects this to the file in the newest release, so it never needs updating
+const CHROME_ZIP_URL = "https://github.com/AnshShinde2007/huh/releases/latest/download/huh-chrome.zip";
 
 export const metadata: Metadata = {
   title: "How it works — Huh?",
@@ -21,7 +23,7 @@ export default function HowItWorksPage() {
         </div>
         <div>
           <h3>Chromium browsers</h3>
-          <a className="btn btn-outline" href="/downloads/huh-chrome.zip" download>Download the zip</a>
+          <a className="btn btn-outline" href={CHROME_ZIP_URL}>Download the zip</a>
         </div>
       </div>
 
